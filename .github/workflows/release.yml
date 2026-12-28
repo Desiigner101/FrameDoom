@@ -29,8 +29,10 @@ jobs:
       - name: Install dependencies + PyInstaller
         run: |
           python -m pip install --upgrade pip
-          # Runtime deps for the frozen app, then PyInstaller to freeze it.
-          pip install -e .
+          # Core runtime deps (psutil, nvidia-ml-py, pywebview, keyboard) PLUS the
+          # [ml] extras (scikit-learn, numpy, scipy, pandas) so the frozen app can
+          # train the personal model. PyInstaller freezes it all into one .exe.
+          pip install -e ".[ml]"
           pip install pyinstaller
 
       - name: Download PresentMon (bundled for the live-FPS feature)
@@ -67,11 +69,30 @@ jobs:
             "--windowed",
             "--paths", "src",
             "--collect-submodules", "framedoom",
+            # pywebview + its Windows WebView2 backend (pythonnet/clr) power the
+            # v0.2 web UI; collect everything so the native window can be created.
+            "--collect-all", "webview",
+            "--hidden-import", "clr_loader",
+            "--hidden-import", "pythonnet",
+            # Global F5 overlay hotkey.
+            "--hidden-import", "keyboard",
+            # Personal-ML training stack: scikit-learn + scipy carry data files
+            # and lazily-imported submodules PyInstaller misses without a full
+            # collect, so "Train on my data" works in the frozen .exe.
+            "--collect-all", "sklearn",
+            "--collect-all", "scipy",
+            "--collect-all", "joblib",
+            "--hidden-import", "numpy",
             # Require admin at launch so live FPS (PresentMon/ETW) works. Bakes
             # 'requires administrator' into the exe manifest: Windows shows the
             # UAC prompt before the app starts and the icon gets the admin shield.
             "--uac-admin"
           )
+          # Bundle the web UI assets (index.html, app.js, overlay.html) into a
+          # 'web' folder that framedoom.ui.webapp._web_dir() finds at runtime.
+          if (Test-Path "src/framedoom/ui/web") {
+            $args += @("--add-data", "src/framedoom/ui/web;web")
+          }
           # app icon + bundle the assets folder so the window icon resolves too
           if (Test-Path "assets/framedoom.ico") {
             $args += @("--icon", "assets/framedoom.ico",

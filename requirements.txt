@@ -2,6 +2,10 @@
 psutil>=5.9            # CPU / RAM counters (cross-platform, cheap)
 nvidia-ml-py>=12.0     # NVML bindings for GPU/VRAM reads (pynvml)
 
+# UI (v0.2 web UI)
+pywebview>=5.0         # native window hosting the HTML/CSS/JS frontend (WebView2)
+keyboard>=0.13        # global F5 hotkey for the floating overlay (Windows)
+
 # ML (phase 2)
 xgboost>=2.0
 scikit-learn>=1.3

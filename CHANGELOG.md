@@ -10,6 +10,43 @@ and FrameDoom uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 Changes landed on `main` that are not yet in a tagged release.
 
+## [0.2.0] - 2026-12-28
+
+A new look and the start of personal, on-device machine learning. FrameDoom now
+runs in a modern native window, learns from your own gameplay, and tells you
+exactly what to tweak, with the honest cost of each change.
+
+### Added
+- **New web-based UI.** The app now opens in a clean native window (Windows
+  WebView2) with four tabs: Live Monitor, PC Tweaks, AI / Learning, and Settings
+  Planner. An animated loading screen shows while the engine starts. The classic
+  view still ships as an automatic fallback.
+- **Personal ML (on-device).** Every monitored session is logged locally and, once
+  you have enough clean gameplay data (150 real-gameplay samples), FrameDoom can
+  train a model of how YOUR frame rate responds to load and predict the FPS gain
+  of each fix on YOUR machine. The AI / Learning tab shows your progress toward
+  unlocking it. Nothing is uploaded; your data stays on your PC.
+- **PC tweak advisor with costs.** The PC Tweaks tab lists concrete Windows and
+  driver changes (power plan, pagefile, Hardware-Accelerated GPU Scheduling, Game
+  Mode, fullscreen optimizations, NVIDIA power mode, and more), each with its real
+  trade-off spelled out, so you know what a tweak costs before you apply it.
+  FrameDoom never changes your settings for you; it tells you what to change.
+- **Floating overlay for the web UI.** A compact, always-on-top HUD (FPS, CPU,
+  GPU, VRAM, temp, and the live verdict) you can summon over your game. It now
+  uses a global F5 hotkey, so it toggles even while the game is focused, and
+  there is an Overlay button in Live Monitor too.
+
+### Changed
+- Live FPS now resists stutter better and reports a steadier, more accurate number
+  (trimmed median of real frame times), carried forward and refined from 0.1.2.
+- Metric cards show concrete live readings (for example VRAM used / total in GB)
+  instead of vague words.
+
+### Notes
+- The ML model is per user: it only unlocks after you have collected enough clean
+  gameplay data on your own PC. Fresh installs start in a "collecting data" state
+  by design. Keep playing with monitoring on to fill the counter.
+
 ## [0.1.2] - 2026-12-28
 
 Live FPS now works out of the box and reads accurately. (In 0.1.1 FPS showed
@@ -71,7 +108,8 @@ Initial release. **Known issue: the .exe crashed on launch** (fixed in 0.1.1).
 - Tkinter desktop GUI (Live Monitor + Settings Planner).
 - CI/CD: lint + test matrix, tagged release builds a Windows .exe.
 
-[Unreleased]: https://github.com/Desiigner101/FrameDoom/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/Desiigner101/FrameDoom/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Desiigner101/FrameDoom/releases/tag/v0.2.0
 [0.1.2]: https://github.com/Desiigner101/FrameDoom/releases/tag/v0.1.2
 [0.1.1]: https://github.com/Desiigner101/FrameDoom/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Desiigner101/FrameDoom/releases/tag/v0.1.0

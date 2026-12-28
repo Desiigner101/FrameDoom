@@ -65,8 +65,19 @@ def main() -> int:
         if _relaunch_as_admin():
             return 0  # elevated instance took over; this one exits quietly
 
-    from framedoom.ui.app import main as app_main
-    return app_main()
+    # Prefer the modern web UI (pywebview). If pywebview or its WebView2 runtime
+    # isn't available for any reason, fall back to the classic Tkinter UI so the
+    # app always launches.
+    try:
+        from framedoom.ui.webapp import main as web_main
+        return web_main()
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        print(f"Web UI unavailable ({exc}); falling back to classic UI.",
+              file=sys.stderr)
+        from framedoom.ui.app import main as app_main
+        return app_main()
 
 
 if __name__ == "__main__":

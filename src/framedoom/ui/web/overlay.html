@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FrameDoom Overlay</title>
+<style>
+  :root{
+    --bg:rgba(12,13,16,.90); --panel:rgba(27,30,36,.92); --stroke:#333841;
+    --fg:#e8eaee; --dim:#b4b9c2; --muted:#7c828e;
+    --accent:#2dd4bf; --good:#2dd4bf; --warn:#f4b942; --bad:#ff6a63;
+  }
+  *{margin:0; padding:0; box-sizing:border-box; -webkit-user-select:none; user-select:none}
+  html,body{background:transparent; overflow:hidden; font-family:"Segoe UI",system-ui,sans-serif}
+  .hud{
+    display:inline-flex; flex-direction:column; gap:6px;
+    background:var(--bg); border:1px solid var(--accent);
+    border-radius:14px; padding:10px 12px;
+    box-shadow:0 10px 34px rgba(0,0,0,.55);
+    backdrop-filter:blur(6px); -webkit-app-region:drag; cursor:move;
+  }
+  .top{display:flex; align-items:center; gap:8px}
+  .dot{width:8px; height:8px; border-radius:50%; background:var(--good);
+    box-shadow:0 0 8px var(--good); flex:0 0 auto}
+  .dot.warn{background:var(--warn); box-shadow:0 0 8px var(--warn)}
+  .dot.bad{background:var(--bad); box-shadow:0 0 8px var(--bad)}
+  .dot.muted{background:var(--muted); box-shadow:none}
+  .verdict{font-size:12px; font-weight:700; color:var(--fg); letter-spacing:.2px;
+    white-space:nowrap; max-width:260px; overflow:hidden; text-overflow:ellipsis}
+  .chips{display:flex; gap:6px}
+  .chip{background:var(--panel); border:1px solid var(--stroke); border-radius:9px;
+    padding:4px 9px; min-width:50px; text-align:center}
+  .chip .k{font-size:8px; font-weight:800; color:var(--muted); letter-spacing:.6px}
+  .chip .v{font-size:15px; font-weight:800; color:var(--fg); line-height:1.15;
+    font-variant-numeric:tabular-nums}
+  .chip .v.hot{color:var(--bad)}
+  .chip .v.full{color:var(--warn)}
+  .hint{font-size:8px; color:var(--muted); letter-spacing:.3px; margin-top:1px}
+  .chip .v.na{color:var(--muted); font-size:12px}
+</style>
+</head>
+<body>
+  <div class="hud" id="hud">
+    <div class="top">
+      <span class="dot" id="ovDot"></span>
+      <span class="verdict" id="ovVerdict">FrameDoom</span>
+    </div>
+    <div class="chips">
+      <div class="chip"><div class="k">FPS</div><div class="v" id="ovFps">--</div></div>
+      <div class="chip"><div class="k">CPU</div><div class="v" id="ovCpu">--</div></div>
+      <div class="chip"><div class="k">GPU</div><div class="v" id="ovGpu">--</div></div>
+      <div class="chip"><div class="k">VRAM</div><div class="v" id="ovVram">--</div></div>
+      <div class="chip"><div class="k">TEMP</div><div class="v" id="ovTemp">--</div></div>
+    </div>
+    <div class="hint">F5 to hide &#183; drag to move</div>
+  </div>
+
+<script>
+"use strict";
+function api(){ return window.pywebview && window.pywebview.api; }
+function set(id, val, cls){
+  const el = document.getElementById(id);
+  if(!el) return;
+  el.className = "v" + (cls ? " "+cls : "");
+  el.textContent = val;
+}
+async function tick(){
+  const a = api();
+  if(!a){ return; }
+  let s;
+  try{ s = await a.get_state(); }catch(e){ return; }
+  if(!s || !s.monitoring){
+    document.getElementById("ovVerdict").textContent = "Monitoring off";
+    document.getElementById("ovDot").className = "dot muted";
+    set("ovFps","--"); set("ovCpu","--"); set("ovGpu","--");
+    set("ovVram","--"); set("ovTemp","--");
+    return;
+  }
+  document.getElementById("ovDot").className = "dot " + (s.kind || "muted");
+  document.getElementById("ovVerdict").textContent = s.verdict || "Analyzing...";
+  set("ovFps", (s.fps!=null ? Math.round(s.fps) : "--"));
+  set("ovCpu", (s.cpu!=null ? Math.round(s.cpu)+"%" : "--"), (s.cpu>=90?"hot":""));
+  set("ovGpu", (s.gpu!=null ? Math.round(s.gpu)+"%" : "--"), (s.gpu>=97?"full":""));
+  set("ovVram", (s.vram_pct!=null ? Math.round(s.vram_pct)+"%" : "--"), (s.vram_pct>=90?"full":""));
+  set("ovTemp", (s.temp!=null ? Math.round(s.temp)+"\u00b0" : "--"), (s.temp>=83?"hot":""));
+}
+function boot(){
+  tick();
+  setInterval(tick, 1000);
+}
+if(window.pywebview){ boot(); }
+else { window.addEventListener("pywebviewready", boot); }
+</script>
+</body>
+</html>

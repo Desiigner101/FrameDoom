@@ -471,16 +471,91 @@ class FrameDoomApp:
                                                      pady=(12, 0))
         self.update_notes = tk.Text(notes_card, bg=PANEL, fg=FG, bd=0,
                                     font=("Segoe UI", 10), wrap="word",
-                                    highlightthickness=0, padx=14, pady=8)
+                                    highlightthickness=0, padx=14, pady=8,
+                                    spacing1=2, spacing3=3, cursor="arrow")
         self.update_notes.pack(fill="both", expand=True, pady=(0, 12))
-        self.update_notes.insert("1.0", "Press \u201cCheck for updates\u201d to "
-                                 "see if a newer version is available on GitHub.")
-        self.update_notes.configure(state="disabled")
+        # Styling tags so release notes render cleanly instead of showing raw
+        # markdown (### , **bold**, - bullets). Applied by _set_notes().
+        self.update_notes.tag_configure(
+            "intro", foreground=MUTED, font=("Segoe UI", 10), spacing3=8)
+        self.update_notes.tag_configure(
+            "h", foreground=ACCENT, font=("Segoe UI Semibold", 10),
+            spacing1=10, spacing3=4)
+        self.update_notes.tag_configure(
+            "bullet", foreground=FG, font=("Segoe UI", 10), lmargin1=14,
+            lmargin2=26, spacing3=4)
+        self.update_notes.tag_configure(
+            "strong", foreground=FG, font=("Segoe UI Semibold", 10))
+        self.update_notes.tag_configure(
+            "link", foreground=ACCENT, font=("Segoe UI", 9), spacing1=10)
+        self._set_notes("Press \u201cCheck for updates\u201d to see if a newer "
+                        "version is available on GitHub.")
+
+    # --- release-notes rendering -----------------------------------------
+    def _render_markdown_notes(self, text: str) -> None:
+        """
+        Render GitHub release-note markdown into the Text widget with proper
+        styling: '## / ###' headers, '**bold**' inline, '- ' bullets, and a
+        compact 'Full Changelog' link line. Keeps it readable instead of dumping
+        raw markdown syntax at the user.
+        """
+        import re
+
+        t = self.update_notes
+        for raw in text.replace("\r\n", "\n").split("\n"):
+            line = raw.rstrip()
+            stripped = line.strip()
+            if not stripped:
+                t.insert("end", "\n")
+                continue
+
+            # Headers (## or ###) -> clean section headings, no '#'.
+            m = re.match(r"^#{1,6}\s+(.*)$", stripped)
+            if m:
+                t.insert("end", m.group(1).strip() + "\n", "h")
+                continue
+
+            # The 'Full Changelog' footer line -> compact link style.
+            if stripped.lower().startswith("**full changelog"):
+                clean = stripped.replace("*", "")
+                t.insert("end", clean + "\n", "link")
+                continue
+
+            # Bullets ('- ' or '* ').
+            bullet = re.match(r"^[-*]\s+(.*)$", stripped)
+            if bullet:
+                t.insert("end", "\u2022  ", "bullet")
+                self._insert_inline(bullet.group(1), base_tag="bullet")
+                t.insert("end", "\n")
+                continue
+
+            # Plain paragraph (first one reads as an intro).
+            self._insert_inline(stripped, base_tag="intro")
+            t.insert("end", "\n")
+
+    def _insert_inline(self, text: str, base_tag: str) -> None:
+        """Insert a line, turning **bold** spans into the 'strong' tag."""
+        import re
+
+        t = self.update_notes
+        pos = 0
+        for m in re.finditer(r"\*\*(.+?)\*\*", text):
+            if m.start() > pos:
+                t.insert("end", text[pos:m.start()], base_tag)
+            t.insert("end", m.group(1), ("strong", base_tag))
+            pos = m.end()
+        if pos < len(text):
+            t.insert("end", text[pos:], base_tag)
 
     def _set_notes(self, text: str) -> None:
         self.update_notes.configure(state="normal")
         self.update_notes.delete("1.0", "end")
-        self.update_notes.insert("1.0", text)
+        # If the text looks like markdown (headers/bold/bullets), render it;
+        # otherwise insert plain (e.g. simple status messages).
+        if any(marker in text for marker in ("##", "**", "\n- ", "\n* ")):
+            self._render_markdown_notes(text)
+        else:
+            self.update_notes.insert("1.0", text, "intro")
         self.update_notes.configure(state="disabled")
 
     def _check_updates(self) -> None:

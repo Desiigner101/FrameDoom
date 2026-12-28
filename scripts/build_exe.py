@@ -10,7 +10,8 @@ the same single-file executable on your own PC:
 Requirements (install once):
 
     pip install pyinstaller
-    pip install -e .          # so FrameDoom's deps (psutil, nvidia-ml-py) are present
+    pip install -e ".[ml]"    # core deps + the ML training stack (bundled so
+                              # "Train on my data" works in the frozen .exe)
 
 Output:
 
@@ -21,8 +22,9 @@ Notes
 - --onefile   : everything packed into a single .exe (easier to share).
 - --name      : fixes the output name to FrameDoom(.exe).
 - --windowed  : launches the GUI without an extra console window. The entry
-                point is the Tkinter app (framedoom.ui.app), a real window, so
-                windowed is correct here. (The terminal CLI still exists via the
+                point opens the web UI (framedoom.ui.webapp, a native WebView2
+                window), falling back to the classic Tkinter view if pywebview
+                is unavailable. (The terminal CLI still exists via the
                 `framedoom` command for power users.)
 - --paths src : makes the src-layout `framedoom` package importable while
                 PyInstaller analyses imports.
@@ -52,6 +54,7 @@ MODELS_DIR = PROJECT_ROOT / "models"
 PRESENTMON_DIR = PROJECT_ROOT / ".tools" / "presentmon"
 ASSETS_DIR = PROJECT_ROOT / "assets"
 ICON_FILE = ASSETS_DIR / "framedoom.ico"
+WEB_DIR = PROJECT_ROOT / "src" / "framedoom" / "ui" / "web"
 
 
 def build() -> int:
@@ -69,6 +72,22 @@ def build() -> int:
         # pull in every framedoom submodule (core, ml, ui) even if imported
         # lazily inside functions, so the frozen app never misses one.
         "--collect-submodules", "framedoom",
+        # pywebview + its Windows WebView2 backend (pythonnet/clr) power the
+        # modern web UI. Collect everything so the frozen app can create the
+        # native window.
+        "--collect-all", "webview",
+        "--hidden-import", "clr_loader",
+        "--hidden-import", "pythonnet",
+        # Global F5 overlay hotkey (Windows). Small pure-Python package.
+        "--hidden-import", "keyboard",
+        # Personal-ML training stack. scikit-learn + scipy ship data files and
+        # many lazily-imported submodules PyInstaller misses unless collected in
+        # full; without these the frozen app launches but "Train on my data"
+        # fails the moment a user reaches 150 samples. numpy/joblib round it out.
+        "--collect-all", "sklearn",
+        "--collect-all", "scipy",
+        "--collect-all", "joblib",
+        "--hidden-import", "numpy",
         # Require administrator at launch. Live FPS reads frame timing via ETW
         # (PresentMon), which Windows only exposes to an elevated process. This
         # bakes "requires admin" into the exe manifest, so Windows shows the UAC
@@ -89,6 +108,28 @@ def build() -> int:
         cmd.append("--windowed")
 
     sep = ";" if sys.platform.startswith("win") else ":"
+
+    # Anaconda/Miniconda ship OpenSSL DLLs in Library/bin, which PyInstaller
+    # does NOT pick up automatically. Without them the frozen app crashes on
+    # `import ssl` (pywebview imports it) with "_ssl DLL load failed". Bundle
+    # them as binaries when present. (A clean python.org build won't need this.)
+    conda_bin = Path(sys.executable).resolve().parent / "Library" / "bin"
+    if conda_bin.is_dir():
+        for dll in ("libssl-3-x64.dll", "libcrypto-3-x64.dll",
+                    "libssl-1_1-x64.dll", "libcrypto-1_1-x64.dll"):
+            dll_path = conda_bin / dll
+            if dll_path.is_file():
+                cmd += ["--add-binary", f"{dll_path}{sep}."]
+                print(f"Bundling OpenSSL DLL: {dll}")
+
+    # Bundle the web UI assets (index.html, app.js) into a 'web' folder that
+    # framedoom.ui.webapp._web_dir() locates at runtime via sys._MEIPASS.
+    if WEB_DIR.is_dir():
+        cmd += ["--add-data", f"{WEB_DIR}{sep}web"]
+        print(f"Bundling web UI from: {WEB_DIR}")
+    else:
+        print("WARNING: web UI folder not found; the app will fall back to the "
+              "classic Tkinter UI.")
 
     # Bundle model files only if models/ actually has something in it.
     # On Windows the --add-data separator is ';' (SOURCE;DEST_IN_BUNDLE).
