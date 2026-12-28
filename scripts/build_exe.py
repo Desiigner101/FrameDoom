@@ -47,6 +47,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENTRY_POINT = PROJECT_ROOT / "src" / "framedoom" / "ui" / "app.py"
 SRC_DIR = PROJECT_ROOT / "src"
 MODELS_DIR = PROJECT_ROOT / "models"
+PRESENTMON_DIR = PROJECT_ROOT / ".tools" / "presentmon"
 
 
 def build() -> int:
@@ -68,14 +69,25 @@ def build() -> int:
     if WINDOWED:
         cmd.append("--windowed")
 
+    sep = ";" if sys.platform.startswith("win") else ":"
+
     # Bundle model files only if models/ actually has something in it.
     # On Windows the --add-data separator is ';' (SOURCE;DEST_IN_BUNDLE).
     if MODELS_DIR.is_dir() and any(MODELS_DIR.rglob("*")):
-        sep = ";" if sys.platform.startswith("win") else ":"
         cmd += ["--add-data", f"{MODELS_DIR}{sep}models"]
         print(f"Bundling model files from: {MODELS_DIR}")
     else:
         print("No model files found under models/ - skipping --add-data.")
+
+    # Bundle the PresentMon console exe (optional live-FPS feature). Without it
+    # the app still runs, just without FPS. It lands in a 'presentmon' subdir
+    # that framedoom.core.fps._find_presentmon() knows how to locate at runtime.
+    if PRESENTMON_DIR.is_dir() and any(PRESENTMON_DIR.glob("PresentMon*.exe")):
+        cmd += ["--add-data", f"{PRESENTMON_DIR}{sep}presentmon"]
+        print(f"Bundling PresentMon from: {PRESENTMON_DIR}")
+    else:
+        print("No PresentMon binary found under .tools/presentmon/ - the app "
+              "will build without live FPS (still fully functional).")
 
     cmd.append(str(ENTRY_POINT))
 

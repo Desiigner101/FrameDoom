@@ -44,12 +44,19 @@ def _find_presentmon() -> Path | None:
     works both from source (.tools/presentmon/) and from a frozen build (next
     to the exe). Returns None if not found - caller falls back cleanly.
     """
+    import sys
+
     here = Path(__file__).resolve()
     candidates = [
         here.parents[3] / ".tools" / "presentmon",   # dev: repo/.tools/presentmon
         here.parents[2] / "presentmon",               # packaged alongside pkg
         Path.cwd() / "presentmon",
     ]
+    # frozen build (PyInstaller unpacks bundled data to sys._MEIPASS)
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.insert(0, Path(meipass) / "presentmon")
+        candidates.insert(1, Path(sys.executable).resolve().parent / "presentmon")
     for d in candidates:
         if d.is_dir():
             for exe in d.glob("PresentMon*.exe"):
