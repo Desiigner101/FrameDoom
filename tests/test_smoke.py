@@ -76,6 +76,35 @@ def test_analyze_vram_pinned_is_vram_limited():
     assert all(hasattr(f, "title") and hasattr(f, "severity") for f in d.fixes)
 
 
+def test_analyze_real_gta6_8gb_case_is_vram_limited():
+    """
+    Regression: the real RTX 5060 / GTA 6 (via VODKA) reading. GPU ~91% and
+    VRAM 7.3/8.0 GB (91% raw) must read as VRAM-limited, matching VODKA's
+    "VRAM is full". Strict thresholds used to misreport this as "balanced".
+    """
+    window = [
+        _make_sample(cpu_pct=60, gpu_util_pct=91,
+                     vram_used_gb=7.3, vram_total_gb=8.0, gpu_temp_c=57)
+        for _ in range(8)
+    ]
+    d = analyze(window, use_ml=False)
+    assert d.bottleneck is Bottleneck.VRAM_LIMITED
+    # effective VRAM (budget-aware) must read higher than raw used/total
+    assert d.stats["vram_pct"] > d.stats["raw_vram_pct"]
+    assert any("texture" in f.title.lower() for f in d.fixes)
+
+
+def test_analyze_gpu_bound_without_vram_pressure():
+    """GPU pinned but VRAM has room -> GPU-bound (resolution fix), not VRAM."""
+    window = [
+        _make_sample(gpu_util_pct=98, vram_used_gb=3.5, vram_total_gb=8.0,
+                     cpu_pct=45)
+        for _ in range(8)
+    ]
+    d = analyze(window, use_ml=False)
+    assert d.bottleneck is Bottleneck.GPU_BOUND
+
+
 def test_analyze_tolerates_missing_gpu_fields():
     """CPU/RAM-only samples (no GPU data) must still return a Diagnosis."""
     window = [

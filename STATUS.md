@@ -36,6 +36,74 @@ core. That was your hard rule and it's respected.
 - **Packaging**: `pyproject.toml` has both `framedoom` (CLI) and `framedoom-gui`
   (window) entry points. `build_exe.py` builds the GUI .exe locally.
 
+## UI OVERHAUL DONE (2026-12-28)
+
+Modern redesign shipped + verified live on GTA6:
+- Gradient header banner + two-tone accent logo mark
+- Metric cards with color-coded mini progress bars (green/amber/red by load)
+- Accent (indigo) buttons with hover states, modern tabs, status bar + live dot
+- Advanced details: "Show details" toggle -> RAM, VRAM-GB, GPU power, GPU clock,
+  and session min/avg/max for CPU/GPU/VRAM/temp
+- All 17 tests pass, ruff clean. Looks like a real shipped product. NOT pushed
+  to GitHub yet (next push will include this).
+
+## REAL GTA6 TEST RESULTS (2026-12-28) - 3 bugs found
+
+Tested live on GTA6 via VODKA. FrameDoom read the RTX 5060 correctly
+(CPU 100%, GPU 95%, VRAM 91%, 58C) BUT misdiagnosed: it said "Balanced /
+healthy (48% conf)" while VODKA (ground truth) showed "VRAM is full",
+28 FPS, 35ms frame time, 1% low = 16. FrameDoom was WRONG. Why:
+
+1. VRAM BUDGET BUG (confirmed): VODKA shows "Windows budget 6.6GB", game VRAM
+   5.9/6.0GB = FULL. FrameDoom read 91% of 8GB (NVML total) and thought there
+   was headroom. Must plan/diagnose against the ~6GB usable budget, not 8GB.
+2. NO FPS INPUT: FrameDoom diagnoses from CPU/GPU/VRAM/temp only. It never saw
+   28 FPS / 35ms. A perf doctor that can't see FPS can't know the game struggles.
+   Need an FPS source (PresentMon, or let user type current FPS, or read an
+   overlay). This is the #1 gap.
+3. CPU 100% + GPU 95% BOTH pinned + low FPS must NOT read "balanced". The
+   analyzer thresholds need: if everything maxed AND fps low -> bottlenecked,
+   not healthy. The 48% confidence shows the model itself was unsure.
+
+Fix priority: (2) FPS input, then (1) real VRAM budget, then (3) threshold logic.
+
+### FIXED (2026-12-28): bugs #1 and #3
+- VRAM budget awareness: new _effective_vram_pct() subtracts the OS/Windows VRAM
+  reserve (~18% of total, min 1GB) so pressure reflects the GAME's usable budget.
+  Real GTA6 case (7.3/8.0 = 91% raw) now reads 100% effective = "VRAM full",
+  matching VODKA exactly.
+- Thresholds relaxed to real 8GB gameplay: VRAM_CRIT 93->88, GPU_BUSY 95->92,
+  CPU_BUSY 90->88. Added a combined "GPU high + VRAM high = VRAM-limited" case
+  (the classic 8GB scenario) that strict thresholds used to misread as balanced.
+- Verified: FrameDoom now says "VRAM-limited -> lower texture quality" on the
+  exact GTA6 reading, same as VODKA. ML agrees + boosts confidence to 0.95.
+- 2 regression tests added (19 total pass), ruff clean.
+
+### PRESENTMON TESTED + WORKS (2026-12-28) - key finding
+PresentMon v2.6.1 console (GameTechDev) CAN capture VODKA/GTA6 (Vulkan via DXGI
+"Hardware: Independent Flip"). 338 frames in 6s. BUT: naive avg of MsBetweenPresents
+gave 57 FPS while VODKA showed ~28. CAUSE: VODKA pairs presents (frame pacing) -
+50% of presents are sub-5ms "companion" frames. FIX: filter out gaps < 5ms, then
+avg of real-frame gaps = 29.3 FPS = matches VODKA exactly. This filtering is
+ESSENTIAL or FrameDoom would report fake doubled FPS. Needs admin (ran via
+RunAs, UAC). Tool saved to .tools/presentmon/ (gitignored, bundled later).
+
+### STILL TODO: bug #2 (FPS vision via PresentMon) - NOW BUILDING
+Decided: auto-read via Intel PresentMon console app (GameTechDev/PresentMon,
+latest Intel PresentMon v2.5.1). Needs admin (ETW), bundles a small MIT .exe.
+Must be OPTIONAL (app works without it, same "augments never blocks" rule) with
+a manual FPS field fallback. Needs real testing with VODKA/Vulkan before trust.
+NOT built yet.
+
+## TODO next session (decided 2026-12-28)
+
+- **VRAM budget auto-detect** (chosen approach): the planner currently checks
+  against full 8GB. But Windows + apps reserve ~1.1GB, so real usable VRAM on
+  Gino's RTX 5060 is ~6.9GB. Fix: when the Live Monitor is running, capture idle
+  VRAM-in-use and subtract it, so the planner plans against REAL free budget.
+  Makes GTA6 1440p predictions more honest. (Live Monitor itself is already
+  accurate - NVML reports total VRAM in use including the OS reserve.)
+
 ## Left to do (WITH you, when you're back)
 
 1. **Create the GitHub repo + first push.** GitHub username confirmed:

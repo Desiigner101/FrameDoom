@@ -25,17 +25,30 @@ from collections import deque
 from tkinter import ttk
 
 from ..core import HardwareMonitor, analyze, plan
+from ..core.fps import FpsReader
 from ..core.planner import GPU_SCORES
 
-# --- palette (dark, easy on the eyes while gaming) -------------------------
-BG = "#15171c"
-PANEL = "#1e2127"
-FG = "#e6e8ee"
-MUTED = "#8b90a0"
-ACCENT = "#5b8cff"
-GOOD = "#49c17a"
-WARN = "#e0a94a"
-BAD = "#e0564a"
+# --- palette (modern dark, layered depth, easy on the eyes while gaming) ----
+BG = "#0d0f14"          # app background (deepest)
+PANEL = "#161922"       # cards / tiles
+PANEL_HI = "#1e222d"    # raised elements (headers, hover)
+STROKE = "#262b38"      # subtle borders between layers
+FG = "#eef1f7"          # primary text
+MUTED = "#7d8498"       # secondary text
+FAINT = "#4b5264"       # tertiary / track color
+ACCENT = "#6c8cff"      # brand accent (indigo)
+ACCENT2 = "#b76cff"     # secondary accent (violet) for the gradient feel
+GOOD = "#3ddc84"        # healthy / green
+WARN = "#f4b740"        # caution / amber
+BAD = "#ff5d55"         # critical / red
+
+def _lerp(c1: str, c2: str, t: float) -> str:
+    """Blend two #rrggbb colors; t=0 -> c1, t=1 -> c2."""
+    a = tuple(int(c1[i:i + 2], 16) for i in (1, 3, 5))
+    b = tuple(int(c2[i:i + 2], 16) for i in (1, 3, 5))
+    r, g, bl = (round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+    return f"#{r:02x}{g:02x}{bl:02x}"
+
 
 _SEV_COLOR = {"high": BAD, "medium": WARN, "low": MUTED}
 _BOTTLENECK_COLOR = {
@@ -53,9 +66,9 @@ class FrameDoomApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title("FrameDoom - PC Performance Doctor")
-        self.root.geometry("760x620")
+        self.root.geometry("820x680")
         self.root.configure(bg=BG)
-        self.root.minsize(680, 560)
+        self.root.minsize(720, 600)
 
         # monitor state
         self._mon: HardwareMonitor | None = None
@@ -64,6 +77,10 @@ class FrameDoomApp:
         self._stop_evt = threading.Event()
         self._sample_q: queue.Queue = queue.Queue()
         self._window: deque = deque(maxlen=8)
+
+        # optional live FPS (PresentMon). None until/unless it's available.
+        self._fps_reader = None
+        self._fps: float | None = None
 
         self._build_style()
         self._build_ui()
@@ -75,12 +92,18 @@ class FrameDoomApp:
             style.theme_use("clam")
         except tk.TclError:
             pass
-        style.configure("TNotebook", background=BG, borderwidth=0)
-        style.configure("TNotebook.Tab", background=PANEL, foreground=MUTED,
-                        padding=(16, 8), font=("Segoe UI", 10, "bold"))
+
+        # Notebook: flat, borderless, pill-ish tabs
+        style.configure("TNotebook", background=BG, borderwidth=0,
+                        tabmargins=(8, 4, 8, 0))
+        style.configure("TNotebook.Tab", background=BG, foreground=MUTED,
+                        padding=(22, 11), font=("Segoe UI Semibold", 10),
+                        borderwidth=0)
         style.map("TNotebook.Tab",
-                  background=[("selected", BG)],
-                  foreground=[("selected", FG)])
+                  background=[("selected", PANEL_HI)],
+                  foreground=[("selected", FG), ("active", FG)],
+                  expand=[("selected", (0, 0, 0, 0))])
+
         style.configure("TFrame", background=BG)
         style.configure("Panel.TFrame", background=PANEL)
         style.configure("TLabel", background=BG, foreground=FG,
@@ -88,27 +111,105 @@ class FrameDoomApp:
         style.configure("Muted.TLabel", background=BG, foreground=MUTED,
                         font=("Segoe UI", 9))
         style.configure("Head.TLabel", background=BG, foreground=FG,
-                        font=("Segoe UI", 15, "bold"))
-        style.configure("TButton", font=("Segoe UI", 10, "bold"), padding=8)
+                        font=("Segoe UI", 20, "bold"))
+        style.configure("Sub.TLabel", background=BG, foreground=MUTED,
+                        font=("Segoe UI", 9))
+
+        # Accent (primary) button
+        style.configure("Accent.TButton", font=("Segoe UI Semibold", 10),
+                        padding=(18, 10), background=ACCENT, foreground="#0d0f14",
+                        borderwidth=0, focuscolor=ACCENT)
+        style.map("Accent.TButton",
+                  background=[("active", "#8aa2ff"), ("pressed", "#5577ee")],
+                  foreground=[("active", "#0d0f14")])
+
+        # Ghost (secondary) button
+        style.configure("Ghost.TButton", font=("Segoe UI", 9),
+                        padding=(12, 7), background=PANEL, foreground=MUTED,
+                        borderwidth=0, focuscolor=PANEL)
+        style.map("Ghost.TButton",
+                  background=[("active", PANEL_HI), ("pressed", PANEL_HI)],
+                  foreground=[("active", FG)])
+
+        # Default button fallback
+        style.configure("TButton", font=("Segoe UI Semibold", 10),
+                        padding=(16, 9), background=PANEL_HI, foreground=FG,
+                        borderwidth=0)
+        style.map("TButton", background=[("active", STROKE)])
+
+        # Inputs
+        style.configure("TEntry", fieldbackground=PANEL, foreground=FG,
+                        bordercolor=STROKE, insertcolor=FG, padding=6)
+        style.configure("TCombobox", fieldbackground=PANEL, background=PANEL,
+                        foreground=FG, arrowcolor=MUTED, bordercolor=STROKE,
+                        padding=6)
+        style.configure("TSpinbox", fieldbackground=PANEL, foreground=FG,
+                        arrowcolor=MUTED, bordercolor=STROKE, padding=6)
+
+        # Treeview (planner table)
         style.configure("Treeview", background=PANEL, fieldbackground=PANEL,
-                        foreground=FG, rowheight=24, font=("Consolas", 9))
-        style.configure("Treeview.Heading", font=("Segoe UI", 9, "bold"))
+                        foreground=FG, rowheight=30, borderwidth=0,
+                        font=("Segoe UI", 9))
+        style.configure("Treeview.Heading", background=PANEL_HI,
+                        foreground=MUTED, borderwidth=0,
+                        font=("Segoe UI Semibold", 9), padding=6)
+        style.map("Treeview.Heading", background=[("active", PANEL_HI)])
+        style.map("Treeview", background=[("selected", "#2a3350")],
+                  foreground=[("selected", FG)])
 
     # --- layout ------------------------------------------------------------
     def _build_ui(self) -> None:
-        header = ttk.Frame(self.root)
-        header.pack(fill="x", padx=16, pady=(14, 6))
-        ttk.Label(header, text="FrameDoom", style="Head.TLabel").pack(side="left")
-        ttk.Label(header, text="  AI performance doctor for gamers",
-                  style="Muted.TLabel").pack(side="left", pady=(6, 0))
+        self._build_header()
 
         nb = ttk.Notebook(self.root)
-        nb.pack(fill="both", expand=True, padx=12, pady=8)
+        nb.pack(fill="both", expand=True, padx=14, pady=(6, 4))
         self._build_monitor_tab(nb)
         self._build_planner_tab(nb)
 
-        self.statusbar = ttk.Label(self.root, text="Ready.", style="Muted.TLabel")
-        self.statusbar.pack(fill="x", padx=16, pady=(0, 8))
+        # status bar
+        bar = tk.Frame(self.root, bg=PANEL, height=30)
+        bar.pack(fill="x", side="bottom")
+        self._status_dot = tk.Label(bar, text="\u25cf", bg=PANEL, fg=FAINT,
+                                    font=("Segoe UI", 9))
+        self._status_dot.pack(side="left", padx=(16, 6), pady=6)
+        self.statusbar = tk.Label(bar, text="Ready.", bg=PANEL, fg=MUTED,
+                                  font=("Segoe UI", 9), anchor="w")
+        self.statusbar.pack(side="left", pady=6)
+
+    def _build_header(self) -> None:
+        """A gradient banner with a logo mark - the modern touch."""
+        h = 74
+        canvas = tk.Canvas(self.root, height=h, highlightthickness=0, bd=0, bg=BG)
+        canvas.pack(fill="x")
+        self._header_canvas = canvas
+
+        def _paint(_evt=None):
+            canvas.delete("all")
+            w = canvas.winfo_width() or 820
+            # horizontal gradient: BG -> faint indigo glow on the left third
+            steps = 120
+            glow_w = int(w * 0.55)
+            for i in range(steps):
+                t = i / steps
+                x0 = int(t * glow_w)
+                x1 = int((i + 1) / steps * glow_w)
+                col = _lerp("#141827", BG, t)
+                canvas.create_rectangle(x0, 0, x1, h, outline="", fill=col)
+            canvas.create_rectangle(0, 0, w, h, outline="", fill="",
+                                    stipple="")
+            # accent bar + logo mark
+            canvas.create_rectangle(18, 24, 24, 50, outline="", fill=ACCENT)
+            canvas.create_rectangle(27, 24, 33, 50, outline="", fill=ACCENT2)
+            canvas.create_text(46, 28, anchor="w", text="FrameDoom",
+                               fill=FG, font=("Segoe UI", 19, "bold"))
+            canvas.create_text(48, 52, anchor="w",
+                               text="AI performance doctor for gamers",
+                               fill=MUTED, font=("Segoe UI", 9))
+            # hairline separator at the bottom
+            canvas.create_line(0, h - 1, w, h - 1, fill=STROKE)
+
+        canvas.bind("<Configure>", _paint)
+        self.root.after(30, _paint)
 
     # --- Tab 1: live monitor ----------------------------------------------
     def _build_monitor_tab(self, nb: ttk.Notebook) -> None:
@@ -116,46 +217,100 @@ class FrameDoomApp:
         nb.add(tab, text="  Live Monitor  ")
 
         top = ttk.Frame(tab)
-        top.pack(fill="x", padx=12, pady=12)
-        self.btn_toggle = ttk.Button(top, text="Start monitoring",
+        top.pack(fill="x", padx=14, pady=(14, 8))
+        self.btn_toggle = ttk.Button(top, text="\u25b6  Start monitoring",
+                                     style="Accent.TButton",
                                      command=self._toggle_monitor)
         self.btn_toggle.pack(side="left")
         self.gpu_label = ttk.Label(top, text="GPU: detecting...",
-                                   style="Muted.TLabel")
-        self.gpu_label.pack(side="left", padx=14)
+                                   style="Sub.TLabel")
+        self.gpu_label.pack(side="left", padx=16, pady=(4, 0))
 
-        # live metric tiles
+        # live metric cards (label + big % + GB sub-line + mini progress bar)
         tiles = ttk.Frame(tab)
-        tiles.pack(fill="x", padx=12, pady=6)
+        tiles.pack(fill="x", padx=14, pady=4)
         self._metric_vars = {}
+        self._metric_sub = {}
+        self._metric_bar = {}      # canvas per tile for the progress fill
         for i, (key, title) in enumerate([
             ("cpu", "CPU"), ("gpu", "GPU"), ("vram", "VRAM"), ("temp", "GPU TEMP"),
         ]):
-            cell = tk.Frame(tiles, bg=PANEL, padx=14, pady=12)
-            cell.grid(row=0, column=i, sticky="nsew", padx=5)
+            card = tk.Frame(tiles, bg=PANEL, highlightthickness=1,
+                            highlightbackground=STROKE, highlightcolor=STROKE)
+            card.grid(row=0, column=i, sticky="nsew", padx=5, ipady=4)
             tiles.columnconfigure(i, weight=1)
-            tk.Label(cell, text=title, bg=PANEL, fg=MUTED,
-                     font=("Segoe UI", 8, "bold")).pack(anchor="w")
+            inner = tk.Frame(card, bg=PANEL, padx=14, pady=12)
+            inner.pack(fill="both", expand=True)
+            tk.Label(inner, text=title, bg=PANEL, fg=MUTED,
+                     font=("Segoe UI Semibold", 8)).pack(anchor="w")
             var = tk.StringVar(value="--")
-            tk.Label(cell, textvariable=var, bg=PANEL, fg=FG,
-                     font=("Segoe UI", 20, "bold")).pack(anchor="w")
+            tk.Label(inner, textvariable=var, bg=PANEL, fg=FG,
+                     font=("Segoe UI", 23, "bold")).pack(anchor="w", pady=(2, 0))
+            sub = tk.StringVar(value="")
+            tk.Label(inner, textvariable=sub, bg=PANEL, fg=MUTED,
+                     font=("Segoe UI", 8)).pack(anchor="w")
+            bar = tk.Canvas(inner, height=5, bg=FAINT, highlightthickness=0, bd=0)
+            bar.pack(fill="x", pady=(8, 0))
             self._metric_vars[key] = var
+            self._metric_sub[key] = sub
+            self._metric_bar[key] = bar
 
-        # diagnosis panel
-        diag = tk.Frame(tab, bg=PANEL)
-        diag.pack(fill="both", expand=True, padx=12, pady=12)
+        # "Show details" toggle + collapsible advanced panel
+        self._details_open = False
+        self.btn_details = ttk.Button(tab, text="Show details  \u25be",
+                                      style="Ghost.TButton",
+                                      command=self._toggle_details)
+        self.btn_details.pack(anchor="w", padx=14, pady=(10, 0))
+
+        self.details_panel = tk.Frame(tab, bg=PANEL, highlightthickness=1,
+                                      highlightbackground=STROKE,
+                                      highlightcolor=STROKE, padx=4, pady=10)
+        # not packed yet; _toggle_details shows/hides it
+        self._detail_vars = {}
+        rows = [
+            ("fps", "FPS (live)"),
+            ("ram", "System RAM"),
+            ("vram_gb", "VRAM (GB)"),
+            ("power", "GPU power"),
+            ("clock", "GPU clock"),
+            ("cpu_mm", "CPU  min/avg/max"),
+            ("gpu_mm", "GPU  min/avg/max"),
+            ("vram_mm", "VRAM min/avg/max"),
+            ("temp_mm", "Temp min/avg/max"),
+        ]
+        for r, (key, label) in enumerate(rows):
+            tk.Label(self.details_panel, text=label, bg=PANEL, fg=MUTED,
+                     font=("Segoe UI", 9), anchor="w").grid(
+                row=r, column=0, sticky="w", padx=(16, 24), pady=2)
+            v = tk.StringVar(value="--")
+            tk.Label(self.details_panel, textvariable=v, bg=PANEL, fg=FG,
+                     font=("Consolas", 9), anchor="w").grid(
+                row=r, column=1, sticky="w", pady=2)
+            self._detail_vars[key] = v
+
+        # session accumulators for min/avg/max
+        self._acc = {k: [] for k in ("cpu", "gpu", "vram", "temp")}
+
+        # diagnosis panel (bordered card)
+        diag = tk.Frame(tab, bg=PANEL, highlightthickness=1,
+                        highlightbackground=STROKE, highlightcolor=STROKE)
+        diag.pack(fill="both", expand=True, padx=14, pady=(12, 12))
+        # a small "DIAGNOSIS" eyebrow label
+        tk.Label(diag, text="DIAGNOSIS", bg=PANEL, fg=FAINT,
+                 font=("Segoe UI Semibold", 8)).pack(anchor="w", padx=16,
+                                                     pady=(14, 0))
         self.diag_title = tk.Label(diag, text="Press Start to begin.",
                                    bg=PANEL, fg=FG,
-                                   font=("Segoe UI", 13, "bold"), anchor="w")
-        self.diag_title.pack(fill="x", padx=14, pady=(14, 2))
+                                   font=("Segoe UI", 15, "bold"), anchor="w")
+        self.diag_title.pack(fill="x", padx=16, pady=(2, 2))
         self.diag_summary = tk.Label(diag, text="", bg=PANEL, fg=MUTED,
                                      font=("Segoe UI", 10), anchor="w",
-                                     justify="left", wraplength=680)
-        self.diag_summary.pack(fill="x", padx=14, pady=(0, 8))
-        self.diag_fixes = tk.Text(diag, bg=PANEL, fg=FG, bd=0, height=10,
+                                     justify="left", wraplength=720)
+        self.diag_summary.pack(fill="x", padx=16, pady=(0, 10))
+        self.diag_fixes = tk.Text(diag, bg=PANEL, fg=FG, bd=0, height=9,
                                   font=("Segoe UI", 10), wrap="word",
-                                  highlightthickness=0, padx=14)
-        self.diag_fixes.pack(fill="both", expand=True, pady=(0, 12))
+                                  highlightthickness=0, padx=16)
+        self.diag_fixes.pack(fill="both", expand=True, pady=(0, 14))
         self.diag_fixes.configure(state="disabled")
 
     # --- Tab 2: planner ----------------------------------------------------
@@ -195,28 +350,33 @@ class FrameDoomApp:
         self.in_prio.set("quality")
         self.in_prio.grid(row=2, column=1, sticky="w", padx=8)
 
-        ttk.Button(form, text="Plan my settings",
-                   command=self._run_plan).grid(row=2, column=3, sticky="e", padx=8)
+        ttk.Button(form, text="\u2728  Plan my settings", style="Accent.TButton",
+                   command=self._run_plan).grid(row=2, column=3, sticky="e",
+                                                padx=8, pady=(2, 0))
 
-        # recommendation banner
-        self.plan_rec = tk.Label(tab, text="", bg=PANEL, fg=FG, anchor="w",
-                                 justify="left", wraplength=700,
-                                 font=("Segoe UI", 11), padx=14, pady=12)
-        self.plan_rec.pack(fill="x", padx=16, pady=6)
+        # recommendation banner (bordered card with an accent left edge)
+        rec_wrap = tk.Frame(tab, bg=ACCENT)
+        rec_wrap.pack(fill="x", padx=16, pady=(4, 8))
+        self.plan_rec = tk.Label(rec_wrap, text="Enter your game and GPU, then "
+                                 "press Plan my settings.", bg=PANEL, fg=FG,
+                                 anchor="w", justify="left", wraplength=720,
+                                 font=("Segoe UI", 11), padx=16, pady=14)
+        self.plan_rec.pack(fill="x", padx=(3, 0))   # 3px accent stripe shows
 
         # full options table
         cols = ("preset", "fps", "quality", "vram", "fits")
         self.plan_table = ttk.Treeview(tab, columns=cols, show="headings", height=8)
         for c, w, txt in [
-            ("preset", 240, "Preset"), ("fps", 70, "Exp. FPS"),
-            ("quality", 70, "Quality"), ("vram", 90, "VRAM need"),
-            ("fits", 80, "Fits VRAM"),
+            ("preset", 250, "PRESET"), ("fps", 80, "EXP. FPS"),
+            ("quality", 80, "QUALITY"), ("vram", 100, "VRAM NEED"),
+            ("fits", 90, "FITS VRAM"),
         ]:
             self.plan_table.heading(c, text=txt)
             self.plan_table.column(c, width=w,
                                    anchor="center" if c != "preset" else "w")
-        self.plan_table.pack(fill="both", expand=True, padx=16, pady=(6, 10))
-        self.plan_table.tag_configure("rec", background="#26304a")
+        self.plan_table.pack(fill="both", expand=True, padx=16, pady=(4, 12))
+        self.plan_table.tag_configure("rec", background="#273354",
+                                      foreground=FG)
         self.plan_table.tag_configure("over", foreground=BAD)
 
     # --- monitor control ---------------------------------------------------
@@ -235,8 +395,21 @@ class FrameDoomApp:
         self._monitoring = True
         self._stop_evt.clear()
         self._window.clear()
-        self.btn_toggle.config(text="Stop monitoring")
-        self.statusbar.config(text="Monitoring live... readings update every second.")
+        for k in self._acc:
+            self._acc[k].clear()
+        self.btn_toggle.config(text="\u25a0  Stop monitoring")
+        self._status_dot.config(fg=GOOD)
+        self.statusbar.config(text="Monitoring live - readings update every second.")
+
+        # try to start live FPS (optional; needs PresentMon + admin). If it
+        # isn't available we simply run without FPS - the app still works.
+        self._fps = None
+        try:
+            self._fps_reader = FpsReader()
+            if not self._fps_reader.start():
+                self._fps_reader = None
+        except Exception:
+            self._fps_reader = None
 
         self._thread = threading.Thread(target=self._poll_loop, daemon=True)
         self._thread.start()
@@ -245,8 +418,12 @@ class FrameDoomApp:
     def _stop_monitor(self) -> None:
         self._monitoring = False
         self._stop_evt.set()
-        self.btn_toggle.config(text="Start monitoring")
+        self.btn_toggle.config(text="\u25b6  Start monitoring")
+        self._status_dot.config(fg=FAINT)
         self.statusbar.config(text="Stopped.")
+        if self._fps_reader is not None:
+            self._fps_reader.stop()
+            self._fps_reader = None
         if self._mon is not None:
             self._mon.close()
             self._mon = None
@@ -272,14 +449,56 @@ class FrameDoomApp:
                 break
             self._window.append(latest)
 
+        # poll live FPS if the reader is running
+        if self._fps_reader is not None:
+            self._fps = self._fps_reader.fps()
+
         if latest is not None:
             self._update_tiles(latest)
             if len(self._window) >= self._window.maxlen:
-                self._update_diagnosis(analyze(list(self._window)))
+                self._update_diagnosis(
+                    analyze(list(self._window), fps=self._fps))
 
         self.root.after(300, self._drain_samples)
 
+    def _toggle_details(self) -> None:
+        self._details_open = not self._details_open
+        if self._details_open:
+            self.details_panel.pack(fill="x", padx=14, pady=(8, 4),
+                                    after=self.btn_details)
+            self.btn_details.config(text="Hide details  \u25b4")
+        else:
+            self.details_panel.pack_forget()
+            self.btn_details.config(text="Show details  \u25be")
+
+    @staticmethod
+    def _bar_color(key: str, pct: float) -> str:
+        """Green/amber/red by load. Temp uses GPU-temp thresholds."""
+        if key == "temp":
+            if pct >= 83:
+                return BAD
+            if pct >= 75:
+                return WARN
+            return GOOD
+        if pct >= 90:
+            return BAD
+        if pct >= 75:
+            return WARN
+        return GOOD
+
+    def _paint_bar(self, key: str, pct: float | None) -> None:
+        bar = self._metric_bar[key]
+        bar.delete("all")
+        w = bar.winfo_width() or 120
+        if pct is None:
+            return
+        # temp bar: scale 30..95C onto 0..100 for the fill width
+        frac = pct / 100.0 if key != "temp" else max(0.0, min(1.0, (pct - 30) / 65))
+        bar.create_rectangle(0, 0, int(w * frac), 6, outline="",
+                             fill=self._bar_color(key, pct))
+
     def _update_tiles(self, s) -> None:
+        # big percentage numbers
         self._metric_vars["cpu"].set(f"{s.cpu_pct:.0f}%")
         self._metric_vars["gpu"].set(
             f"{s.gpu_util_pct:.0f}%" if s.gpu_util_pct is not None else "n/a")
@@ -287,6 +506,57 @@ class FrameDoomApp:
             f"{s.vram_pct:.0f}%" if s.vram_pct is not None else "n/a")
         self._metric_vars["temp"].set(
             f"{s.gpu_temp_c:.0f}\u00b0C" if s.gpu_temp_c is not None else "n/a")
+
+        # GB / detail sub-lines under each tile
+        self._metric_sub["cpu"].set(f"{s.ram_used_gb:.1f}/{s.ram_total_gb:.0f} GB RAM")
+        self._metric_sub["gpu"].set(
+            f"{s.gpu_clock_mhz:.0f} MHz" if s.gpu_clock_mhz else "")
+        self._metric_sub["vram"].set(
+            f"{s.vram_used_gb:.1f}/{s.vram_total_gb:.1f} GB"
+            if s.vram_used_gb is not None else "")
+        self._metric_sub["temp"].set(
+            f"{s.gpu_power_w:.0f} W" if s.gpu_power_w else "")
+
+        # mini progress bars (color-coded by load)
+        self._paint_bar("cpu", s.cpu_pct)
+        self._paint_bar("gpu", s.gpu_util_pct)
+        self._paint_bar("vram", s.vram_pct)
+        self._paint_bar("temp", s.gpu_temp_c)
+
+        # live FPS readout in the status bar (PresentMon)
+        if self._fps is not None:
+            self.statusbar.config(
+                text=f"Monitoring live  -  {self._fps:.0f} FPS (PresentMon)")
+        elif self._fps_reader is not None:
+            self.statusbar.config(
+                text="Monitoring live  -  measuring FPS (play the game)...")
+
+        # accumulate for session min/avg/max
+        for key, val in (("cpu", s.cpu_pct), ("gpu", s.gpu_util_pct),
+                         ("vram", s.vram_pct), ("temp", s.gpu_temp_c)):
+            if val is not None:
+                self._acc[key].append(val)
+
+        # advanced details panel
+        dv = self._detail_vars
+        if self._fps is not None:
+            dv["fps"].set(f"{self._fps:.0f} FPS")
+        elif self._fps_reader is not None:
+            dv["fps"].set("measuring...")
+        else:
+            dv["fps"].set("n/a (PresentMon off)")
+        dv["ram"].set(f"{s.ram_used_gb:.1f} / {s.ram_total_gb:.0f} GB")
+        dv["vram_gb"].set(
+            f"{s.vram_used_gb:.1f} / {s.vram_total_gb:.1f} GB  ({s.vram_pct:.0f}%)"
+            if s.vram_used_gb is not None else "n/a")
+        dv["power"].set(f"{s.gpu_power_w:.0f} W" if s.gpu_power_w else "n/a")
+        dv["clock"].set(f"{s.gpu_clock_mhz:.0f} MHz" if s.gpu_clock_mhz else "n/a")
+        for key, unit in (("cpu", "%"), ("gpu", "%"), ("vram", "%"), ("temp", "\u00b0C")):
+            vals = self._acc[key]
+            if vals:
+                dv[f"{key}_mm"].set(
+                    f"{min(vals):.0f}{unit}  /  {sum(vals)/len(vals):.0f}{unit}"
+                    f"  /  {max(vals):.0f}{unit}")
 
     def _update_diagnosis(self, d) -> None:
         color = _BOTTLENECK_COLOR.get(d.bottleneck.value, FG)

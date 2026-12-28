@@ -121,3 +121,8 @@ logs/
 
 # VS Code "modernize" extension telemetry hooks (NOT part of FrameDoom, do not commit)
 .github/modernize/
+
+# Bundled PresentMon binary + capture test files (binary is fetched at build
+# time / shipped in the installer, not committed to the source repo)
+.tools/
+*.csv
