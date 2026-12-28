@@ -169,12 +169,30 @@ class FrameDoomApp:
         # status bar
         bar = tk.Frame(self.root, bg=PANEL, height=30)
         bar.pack(fill="x", side="bottom")
+
+        # lower-left: version + a clickable "check for updates" link
+        from .. import __version__
+        self._update_link = tk.Label(
+            bar, text=f"v{__version__}  \u00b7  Check for updates",
+            bg=PANEL, fg=ACCENT, font=("Segoe UI", 9), cursor="hand2")
+        self._update_link.pack(side="left", padx=(16, 0), pady=6)
+        self._update_link.bind("<Button-1>", lambda _e: self._open_update_dialog())
+        self._update_link.bind(
+            "<Enter>", lambda _e: self._update_link.config(fg="#8aa2ff"))
+        self._update_link.bind(
+            "<Leave>", lambda _e: self._update_link.config(fg=ACCENT))
+
+        tk.Label(bar, text="|", bg=PANEL, fg=STROKE,
+                 font=("Segoe UI", 9)).pack(side="left", padx=10, pady=6)
+
         self._status_dot = tk.Label(bar, text="\u25cf", bg=PANEL, fg=FAINT,
                                     font=("Segoe UI", 9))
-        self._status_dot.pack(side="left", padx=(16, 6), pady=6)
+        self._status_dot.pack(side="left", padx=(0, 6), pady=6)
         self.statusbar = tk.Label(bar, text="Ready.", bg=PANEL, fg=MUTED,
                                   font=("Segoe UI", 9), anchor="w")
         self.statusbar.pack(side="left", pady=6)
+
+        self._pending_update = None
 
     def _build_header(self) -> None:
         """A gradient banner with a logo mark - the modern touch."""
@@ -378,6 +396,157 @@ class FrameDoomApp:
         self.plan_table.tag_configure("rec", background="#273354",
                                       foreground=FG)
         self.plan_table.tag_configure("over", foreground=BAD)
+
+    # --- updates dialog (opened from the lower-left link) ------------------
+    def _open_update_dialog(self) -> None:
+        from .. import __version__
+
+        # if already open, just focus it
+        existing = getattr(self, "_update_win", None)
+        if existing is not None and tk.Toplevel.winfo_exists(existing):
+            existing.lift()
+            existing.focus_force()
+            return
+
+        win = tk.Toplevel(self.root)
+        self._update_win = win
+        win.title("FrameDoom - Updates")
+        win.configure(bg=BG)
+        win.geometry("520x460")
+        win.minsize(460, 400)
+        win.transient(self.root)
+
+        head = tk.Frame(win, bg=PANEL, highlightthickness=1,
+                        highlightbackground=STROKE)
+        head.pack(fill="x", padx=14, pady=(14, 8))
+        tk.Label(head, text="FrameDoom", bg=PANEL, fg=FG,
+                 font=("Segoe UI", 15, "bold")).pack(anchor="w", padx=14,
+                                                     pady=(12, 0))
+        tk.Label(head, text=f"Version {__version__}", bg=PANEL, fg=MUTED,
+                 font=("Segoe UI", 10)).pack(anchor="w", padx=14, pady=(0, 12))
+
+        btns = ttk.Frame(win)
+        btns.pack(fill="x", padx=14, pady=4)
+        self.btn_check = ttk.Button(btns, text="Check for updates",
+                                    style="Accent.TButton",
+                                    command=self._check_updates)
+        self.btn_check.pack(side="left")
+        self.btn_update = ttk.Button(btns, text="Update now",
+                                     style="Ghost.TButton",
+                                     command=self._do_update)
+        self.btn_release = ttk.Button(btns, text="Open release page",
+                                      style="Ghost.TButton",
+                                      command=self._open_release_page)
+
+        self.update_status = tk.Label(win, text="", bg=BG, fg=MUTED,
+                                      font=("Segoe UI", 10), anchor="w",
+                                      justify="left", wraplength=480)
+        self.update_status.pack(fill="x", padx=14, pady=(8, 2))
+
+        notes_card = tk.Frame(win, bg=PANEL, highlightthickness=1,
+                              highlightbackground=STROKE)
+        notes_card.pack(fill="both", expand=True, padx=14, pady=(6, 14))
+        tk.Label(notes_card, text="WHAT'S NEW", bg=PANEL, fg=FAINT,
+                 font=("Segoe UI Semibold", 8)).pack(anchor="w", padx=14,
+                                                     pady=(12, 0))
+        self.update_notes = tk.Text(notes_card, bg=PANEL, fg=FG, bd=0,
+                                    font=("Segoe UI", 10), wrap="word",
+                                    highlightthickness=0, padx=14, pady=8)
+        self.update_notes.pack(fill="both", expand=True, pady=(0, 12))
+        self.update_notes.insert("1.0", "Press \u201cCheck for updates\u201d to "
+                                 "see if a newer version is available on GitHub.")
+        self.update_notes.configure(state="disabled")
+
+    def _set_notes(self, text: str) -> None:
+        self.update_notes.configure(state="normal")
+        self.update_notes.delete("1.0", "end")
+        self.update_notes.insert("1.0", text)
+        self.update_notes.configure(state="disabled")
+
+    def _check_updates(self) -> None:
+        from ..core import updater
+        self.btn_check.config(text="Checking...", state="disabled")
+        self.update_status.config(text="Contacting GitHub...", fg=MUTED)
+        self.root.update_idletasks()
+
+        info = updater.check_for_update()
+        self.btn_check.config(text="Check for updates", state="normal")
+
+        if info is None:
+            self.update_status.config(
+                text="Could not check right now (offline, or no release "
+                     "published yet). Try again later.", fg=WARN)
+            self.btn_release.pack(side="left", padx=8)
+            return
+
+        self._pending_update = info
+        if info.is_newer:
+            self.update_status.config(
+                text=f"Update available:  v{info.version}  "
+                     f"(you have v{info.current})", fg=GOOD)
+            self._set_notes(info.notes)
+            # highlight the lower-left link so it's noticeable
+            self._update_link.config(
+                text=f"v{info.current}  \u00b7  Update to v{info.version}!",
+                fg=GOOD)
+            # show the right action buttons
+            if updater.is_frozen() and info.asset_url:
+                self.btn_update.config(text=f"Update to v{info.version}")
+                self.btn_update.pack(side="left", padx=8)
+            self.btn_release.pack(side="left", padx=8)
+        else:
+            self.update_status.config(
+                text=f"You're up to date (v{info.current}).", fg=GOOD)
+            self._set_notes("You have the latest version. "
+                            + (info.notes or ""))
+            self.btn_release.pack(side="left", padx=8)
+
+    def _open_release_page(self) -> None:
+        import webbrowser
+
+        from ..core import updater
+        url = (self._pending_update.page_url if self._pending_update
+               else updater.releases_page())
+        webbrowser.open(url)
+
+    def _do_update(self) -> None:
+        from ..core import updater
+        info = self._pending_update
+        if not info or not info.asset_url:
+            return
+        if not updater.is_frozen():
+            self.update_status.config(
+                text="Updating in place only works in the installed app. "
+                     "Use the release page to download.", fg=WARN)
+            return
+        self.btn_update.config(text="Downloading...", state="disabled")
+        self.update_status.config(text="Downloading update...", fg=MUTED)
+        self.root.update_idletasks()
+
+        def _prog(frac):
+            self.update_status.config(text=f"Downloading update... {frac*100:.0f}%")
+            self.root.update_idletasks()
+
+        path = updater.download_update(info, progress=_prog)
+        if path is None:
+            self.btn_update.config(text=f"Update to v{info.version}",
+                                   state="normal")
+            self.update_status.config(
+                text="Download failed. Try the release page instead.", fg=BAD)
+            return
+
+        self.update_status.config(
+            text="Update downloaded. Restarting to apply...", fg=GOOD)
+        self.root.update_idletasks()
+        if updater.apply_update(path):
+            self._stop_monitor()
+            updater.restart_app()
+        else:
+            self.update_status.config(
+                text="Could not apply the update automatically. Use the "
+                     "release page.", fg=BAD)
+            self.btn_update.config(text=f"Update to v{info.version}",
+                                   state="normal")
 
     # --- monitor control ---------------------------------------------------
     def _toggle_monitor(self) -> None:
