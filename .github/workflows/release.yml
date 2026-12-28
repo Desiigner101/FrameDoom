@@ -89,6 +89,33 @@ jobs:
           $args += "run_framedoom.py"
           pyinstaller @args
 
+      - name: Extract release notes from CHANGELOG.md
+        id: notes
+        shell: pwsh
+        run: |
+          # Pull the section for this tag out of CHANGELOG.md so the GitHub
+          # Release shows curated notes (what changed, why) instead of only a
+          # raw commit list. Falls back gracefully if the section isn't found.
+          $tag = "${{ github.ref_name }}".TrimStart("v")
+          $body = ""
+          if (Test-Path "CHANGELOG.md") {
+            $lines = Get-Content "CHANGELOG.md"
+            $capture = $false
+            $out = @()
+            foreach ($line in $lines) {
+              if ($line -match "^##\s+\[$([regex]::Escape($tag))\]") { $capture = $true; continue }
+              elseif ($capture -and $line -match "^##\s+\[") { break }
+              elseif ($capture) { $out += $line }
+            }
+            $body = ($out -join "`n").Trim()
+          }
+          if (-not $body) {
+            $body = "See the commit history for changes in this release."
+          }
+          # expose multi-line output to later steps
+          "body<<EOF`n$body`nEOF" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Release notes:`n$body"
+
       - name: Create GitHub Release and upload the .exe
         uses: softprops/action-gh-release@v2
         with:
@@ -96,6 +123,8 @@ jobs:
           files: dist/FrameDoom.exe
           name: FrameDoom ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
+          # Curated notes from CHANGELOG.md, PLUS GitHub's auto commit list.
+          body: ${{ steps.notes.outputs.body }}
           generate_release_notes: true
           draft: false
           prerelease: false
