@@ -82,8 +82,16 @@ class FrameDoomApp:
         self._fps_reader = None
         self._fps: float | None = None
 
+        # F5 overlay (mini always-on-top HUD) state
+        self._overlay: tk.Toplevel | None = None
+        self._last_sample = None
+        self._last_diag = None
+
         self._build_style()
         self._build_ui()
+
+        # F5 toggles the mini diagnostics overlay anywhere in the app
+        self.root.bind("<F5>", lambda _e: self._toggle_overlay())
 
     # --- styling -----------------------------------------------------------
     def _build_style(self) -> None:
@@ -243,6 +251,8 @@ class FrameDoomApp:
         self.gpu_label = ttk.Label(top, text="GPU: detecting...",
                                    style="Sub.TLabel")
         self.gpu_label.pack(side="left", padx=16, pady=(4, 0))
+        ttk.Label(top, text="Press F5 for the mini overlay",
+                  style="Sub.TLabel").pack(side="right", pady=(4, 0))
 
         # live metric cards (label + big % + GB sub-line + mini progress bar)
         tiles = ttk.Frame(tab)
@@ -623,10 +633,12 @@ class FrameDoomApp:
             self._fps = self._fps_reader.fps()
 
         if latest is not None:
+            self._last_sample = latest
             self._update_tiles(latest)
             if len(self._window) >= self._window.maxlen:
                 self._update_diagnosis(
                     analyze(list(self._window), fps=self._fps))
+            self._refresh_overlay()
 
         self.root.after(300, self._drain_samples)
 
@@ -727,7 +739,119 @@ class FrameDoomApp:
                     f"{min(vals):.0f}{unit}  /  {sum(vals)/len(vals):.0f}{unit}"
                     f"  /  {max(vals):.0f}{unit}")
 
+    # --- F5 mini overlay (always-on-top HUD) -------------------------------
+    def _toggle_overlay(self) -> None:
+        if self._overlay is not None and tk.Toplevel.winfo_exists(self._overlay):
+            self._overlay.destroy()
+            self._overlay = None
+            self.statusbar.config(text="Overlay hidden (F5 to show).")
+            return
+        self._build_overlay()
+        self.statusbar.config(text="Overlay shown at top of screen (F5 to hide).")
+
+    def _build_overlay(self) -> None:
+        ov = tk.Toplevel(self.root)
+        self._overlay = ov
+        ov.overrideredirect(True)          # frameless
+        ov.attributes("-topmost", True)    # always on top (over the game)
+        try:
+            ov.attributes("-alpha", 0.92)
+        except tk.TclError:
+            pass
+        ov.configure(bg=BG)
+
+        frame = tk.Frame(ov, bg=BG, highlightthickness=1,
+                         highlightbackground=ACCENT, padx=14, pady=8)
+        frame.pack()
+
+        # title / verdict line
+        self._ov_verdict = tk.Label(frame, text="FrameDoom", bg=BG, fg=FG,
+                                    font=("Segoe UI Semibold", 10))
+        self._ov_verdict.grid(row=0, column=0, columnspan=6, sticky="w",
+                              pady=(0, 4))
+
+        # metric chips: FPS | CPU | GPU | VRAM | TEMP
+        self._ov_vars = {}
+        chips = [("fps", "FPS"), ("cpu", "CPU"), ("gpu", "GPU"),
+                 ("vram", "VRAM"), ("temp", "TEMP")]
+        for i, (key, label) in enumerate(chips):
+            cell = tk.Frame(frame, bg=PANEL, padx=10, pady=4)
+            cell.grid(row=1, column=i, padx=3)
+            tk.Label(cell, text=label, bg=PANEL, fg=MUTED,
+                     font=("Segoe UI", 7, "bold")).pack()
+            v = tk.StringVar(value="--")
+            lbl = tk.Label(cell, textvariable=v, bg=PANEL, fg=FG,
+                           font=("Segoe UI", 13, "bold"))
+            lbl.pack()
+            self._ov_vars[key] = (v, lbl)
+
+        # hint
+        tk.Label(frame, text="F5 to hide  \u00b7  drag to move", bg=BG, fg=FAINT,
+                 font=("Segoe UI", 7)).grid(row=2, column=0, columnspan=6,
+                                            sticky="w", pady=(4, 0))
+
+        # position: top-center of the primary screen
+        ov.update_idletasks()
+        w = ov.winfo_width()
+        sw = ov.winfo_screenwidth()
+        ov.geometry(f"+{(sw - w) // 2}+12")
+
+        # make it draggable
+        for widget in (frame, self._ov_verdict):
+            widget.bind("<Button-1>", self._ov_press)
+            widget.bind("<B1-Motion>", self._ov_drag)
+
+        self._refresh_overlay()
+
+    def _ov_press(self, e) -> None:
+        self._ov_dx, self._ov_dy = e.x, e.y
+
+    def _ov_drag(self, e) -> None:
+        if self._overlay is None:
+            return
+        x = self._overlay.winfo_x() + e.x - getattr(self, "_ov_dx", 0)
+        y = self._overlay.winfo_y() + e.y - getattr(self, "_ov_dy", 0)
+        self._overlay.geometry(f"+{x}+{y}")
+
+    def _refresh_overlay(self) -> None:
+        ov = self._overlay
+        if ov is None or not tk.Toplevel.winfo_exists(ov):
+            return
+        s = self._last_sample
+        d = self._last_diag
+
+        if d is not None:
+            color = _BOTTLENECK_COLOR.get(d.bottleneck.value, FG)
+            self._ov_verdict.config(text=f"\u25cf  {d.bottleneck.value}",
+                                    fg=color)
+        elif not self._monitoring:
+            self._ov_verdict.config(text="FrameDoom  (not monitoring)", fg=MUTED)
+
+        def setchip(key, text, pct=None, is_temp=False):
+            v, lbl = self._ov_vars[key]
+            v.set(text)
+            if pct is not None:
+                lbl.config(fg=self._bar_color("temp" if is_temp else key, pct))
+            else:
+                lbl.config(fg=FG)
+
+        if self._fps is not None:
+            setchip("fps", f"{self._fps:.0f}",
+                    pct=(100 if self._fps < 45 else 40))
+        else:
+            setchip("fps", "--")
+
+        if s is not None:
+            setchip("cpu", f"{s.cpu_pct:.0f}%", pct=s.cpu_pct)
+            setchip("gpu", f"{s.gpu_util_pct:.0f}%" if s.gpu_util_pct is not None
+                    else "n/a", pct=s.gpu_util_pct)
+            setchip("vram", f"{s.vram_pct:.0f}%" if s.vram_pct is not None
+                    else "n/a", pct=s.vram_pct)
+            setchip("temp", f"{s.gpu_temp_c:.0f}\u00b0" if s.gpu_temp_c is not None
+                    else "n/a", pct=s.gpu_temp_c, is_temp=True)
+
     def _update_diagnosis(self, d) -> None:
+        self._last_diag = d
         color = _BOTTLENECK_COLOR.get(d.bottleneck.value, FG)
         self.diag_title.config(
             text=f"{d.bottleneck.value}   ({d.confidence*100:.0f}% confidence)",
@@ -789,6 +913,10 @@ class FrameDoomApp:
     # --- shutdown ----------------------------------------------------------
     def on_close(self) -> None:
         self._stop_evt.set()
+        if self._overlay is not None and tk.Toplevel.winfo_exists(self._overlay):
+            self._overlay.destroy()
+        if self._fps_reader is not None:
+            self._fps_reader.stop()
         if self._mon is not None:
             self._mon.close()
         self.root.destroy()
