@@ -1,0 +1,72 @@
+name: Release
+
+# Build and publish a standalone Windows executable whenever a version tag
+# (e.g. v0.1.0) is pushed. This is what produces the public download link.
+on:
+  push:
+    tags:
+      - "v*"
+
+# The job needs write access to create a GitHub Release and upload the asset.
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Windows .exe and publish release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies + PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          # Runtime deps for the frozen app, then PyInstaller to freeze it.
+          pip install -e .
+          pip install pyinstaller
+
+      - name: Build single-file windowed executable
+        shell: pwsh
+        run: |
+          # --onefile    : one self-contained FrameDoom.exe
+          # --name       : output name
+          # --windowed   : no console window (the entry point is the GUI window)
+          # --paths src  : make the src-layout package importable at build time
+          # entry point  : src/framedoom/ui/app.py (the clickable desktop GUI)
+          $args = @(
+            "--onefile",
+            "--name", "FrameDoom",
+            "--windowed",
+            "--paths", "src"
+          )
+          # Bundle any model artifacts if a models/ folder has files.
+          if (Test-Path "models") {
+            $hasFiles = (Get-ChildItem -Path "models" -File -Recurse | Measure-Object).Count -gt 0
+            if ($hasFiles) {
+              # PyInstaller on Windows uses ';' as the src;dest separator.
+              $args += @("--add-data", "models;models")
+            }
+          }
+          $args += "src/framedoom/ui/app.py"
+          pyinstaller @args
+
+      - name: Create GitHub Release and upload the .exe
+        uses: softprops/action-gh-release@v2
+        with:
+          # The built executable lands in dist/ by default.
+          files: dist/FrameDoom.exe
+          name: FrameDoom ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

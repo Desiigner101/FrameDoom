@@ -1,0 +1,116 @@
+# ---------------------------------------------------------------------------
+# FrameDoom - packaging configuration
+# Modern PEP 621 metadata, src-layout, setuptools backend.
+# ---------------------------------------------------------------------------
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "framedoom"
+# Keep this in sync with src/framedoom/__init__.py (__version__).
+# Read dynamically below so there is a single source of truth.
+dynamic = ["version"]
+description = "FrameDoom - a lightweight AI performance diagnostician for gaming PCs."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+    { name = "Kervin Gino Sarsonas" },
+]
+keywords = ["gaming", "performance", "diagnostics", "gpu", "vram", "bottleneck", "nvml"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: System :: Monitoring",
+]
+
+# Runtime dependencies (the ones actually needed to run the CLI/monitor).
+# The heavier ML stack (xgboost, scikit-learn, pandas, shap) is optional and
+# lives under [project.optional-dependencies] below so a plain install stays
+# lightweight.
+dependencies = [
+    "psutil>=5.9",
+    "nvidia-ml-py>=12.0",
+]
+
+[project.optional-dependencies]
+# ML / phase-2 features (bottleneck prediction + explainability).
+ml = [
+    "xgboost>=2.0",
+    "scikit-learn>=1.3",
+    "pandas>=2.0",
+    "numpy>=1.24",
+    "shap>=0.44",
+]
+# Development + CI tooling.
+dev = [
+    "pytest>=7.0",
+    "ruff>=0.1",
+    "pyinstaller>=6.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/Desiigner101/FrameDoom"
+Repository = "https://github.com/Desiigner101/FrameDoom"
+Issues = "https://github.com/Desiigner101/FrameDoom/issues"
+
+[project.scripts]
+# Installs a `framedoom` command that calls framedoom.cli:main() (terminal).
+framedoom = "framedoom.cli:main"
+
+[project.gui-scripts]
+# Installs `framedoom-gui`, the clickable desktop app (opens a window, no
+# console). This is what the packaged .exe / desktop icon launches.
+framedoom-gui = "framedoom.ui.app:main"
+
+# ---------------------------------------------------------------------------
+# setuptools: src layout + dynamic version
+# ---------------------------------------------------------------------------
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = { attr = "framedoom.__version__" }
+
+# Bundle any model artifacts shipped inside the package (none by default).
+[tool.setuptools.package-data]
+framedoom = ["py.typed"]
+
+# ---------------------------------------------------------------------------
+# Tooling config
+# ---------------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# Sensible, non-pedantic default rule set.
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = [
+    "E501",  # line length is handled by the formatter, don't fail builds on it
+]
+
+[tool.ruff.lint.per-file-ignores]
+# test_ml.py imports the ML stack only AFTER pytest.importorskip() guards, so the
+# suite skips cleanly when numpy/sklearn are absent. Those imports are therefore
+# intentionally not at module top.
+"tests/test_ml.py" = ["E402"]
+
+[tool.pytest.ini_options]
+# Make `src` importable during tests without an editable install.
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra"

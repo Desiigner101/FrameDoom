@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""
+build_exe.py - build a standalone FrameDoom.exe locally with PyInstaller.
+
+This mirrors what the GitHub Actions release workflow does, so you can produce
+the same single-file executable on your own PC:
+
+    python scripts/build_exe.py
+
+Requirements (install once):
+
+    pip install pyinstaller
+    pip install -e .          # so FrameDoom's deps (psutil, nvidia-ml-py) are present
+
+Output:
+
+    dist/FrameDoom.exe        # the thing you double-click / ship
+
+Notes
+-----
+- --onefile   : everything packed into a single .exe (easier to share).
+- --name      : fixes the output name to FrameDoom(.exe).
+- --windowed  : launches the GUI without an extra console window. The entry
+                point is the Tkinter app (framedoom.ui.app), a real window, so
+                windowed is correct here. (The terminal CLI still exists via the
+                `framedoom` command for power users.)
+- --paths src : makes the src-layout `framedoom` package importable while
+                PyInstaller analyses imports.
+- --add-data  : bundles anything under models/ (ML artifacts) if present, so
+                the frozen app can find them at runtime.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+# The .exe launches the GUI (a real window), so a console window would just be
+# noise -> windowed. Set to False only if you are temporarily packaging the CLI.
+WINDOWED = True
+
+# Resolve paths relative to the project root (one level up from this script),
+# so the script works no matter what directory you run it from.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# Entry point = the clickable GUI (what the desktop icon opens).
+ENTRY_POINT = PROJECT_ROOT / "src" / "framedoom" / "ui" / "app.py"
+SRC_DIR = PROJECT_ROOT / "src"
+MODELS_DIR = PROJECT_ROOT / "models"
+
+
+def build() -> int:
+    if not ENTRY_POINT.exists():
+        print(f"ERROR: entry point not found: {ENTRY_POINT}", file=sys.stderr)
+        return 1
+
+    # Base PyInstaller command. We invoke it via the current interpreter so it
+    # uses the same environment the deps are installed into.
+    cmd = [
+        sys.executable, "-m", "PyInstaller",
+        "--onefile",
+        "--name", "FrameDoom",
+        "--paths", str(SRC_DIR),
+        "--noconfirm",            # overwrite previous build without prompting
+        "--clean",                # wipe PyInstaller's cache for a fresh build
+    ]
+
+    if WINDOWED:
+        cmd.append("--windowed")
+
+    # Bundle model files only if models/ actually has something in it.
+    # On Windows the --add-data separator is ';' (SOURCE;DEST_IN_BUNDLE).
+    if MODELS_DIR.is_dir() and any(MODELS_DIR.rglob("*")):
+        sep = ";" if sys.platform.startswith("win") else ":"
+        cmd += ["--add-data", f"{MODELS_DIR}{sep}models"]
+        print(f"Bundling model files from: {MODELS_DIR}")
+    else:
+        print("No model files found under models/ - skipping --add-data.")
+
+    cmd.append(str(ENTRY_POINT))
+
+    print("Running:\n  " + " ".join(cmd) + "\n")
+    # cwd=PROJECT_ROOT keeps build/ and dist/ at the project root.
+    result = subprocess.run(cmd, cwd=PROJECT_ROOT)
+
+    if result.returncode == 0:
+        exe = PROJECT_ROOT / "dist" / ("FrameDoom.exe" if sys.platform.startswith("win") else "FrameDoom")
+        print(f"\nDone. Executable at: {exe}")
+    else:
+        print("\nPyInstaller build failed.", file=sys.stderr)
+
+    return result.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(build())

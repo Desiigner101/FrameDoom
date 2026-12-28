@@ -1,0 +1,13 @@
+# FrameDoom core deps
+psutil>=5.9            # CPU / RAM counters (cross-platform, cheap)
+nvidia-ml-py>=12.0     # NVML bindings for GPU/VRAM reads (pynvml)
+
+# ML (phase 2)
+xgboost>=2.0
+scikit-learn>=1.3
+pandas>=2.0
+numpy>=1.24
+shap>=0.44            # explainability: "why" behind each prediction
+
+# dev
+pytest>=7.0

@@ -1,0 +1,123 @@
+# ---------------------------------------------------------------------------
+# FrameDoom .gitignore
+# Python + Windows + PyInstaller + ML model artifacts
+# ---------------------------------------------------------------------------
+
+# --- Byte-compiled / optimized / DLL files ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# --- Distribution / packaging ---
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# --- PyInstaller ---
+# Generated spec files and build output for the bundled .exe
+# NOTE: do NOT use a bare "FrameDoom/" here. On Windows git is case-insensitive,
+# so it would also ignore the src/framedoom/ package. Anchor to build dirs only.
+*.manifest
+*.spec
+build/
+dist/
+/FrameDoom.exe
+dist/FrameDoom/
+
+# --- Unit test / coverage reports ---
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+cover/
+
+# --- Environments ---
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+.conda/
+conda-meta/
+
+# --- Type checkers / linters caches ---
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.pytype/
+.ruff_cache/
+
+# --- Jupyter ---
+.ipynb_checkpoints
+
+# --- IDEs / editors ---
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# --- Windows OS files ---
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+*.stackdump
+
+# --- macOS / Linux OS files (harmless to keep) ---
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# ---------------------------------------------------------------------------
+# ML model artifacts (trained models should not live in git)
+# ---------------------------------------------------------------------------
+*.pkl
+*.joblib
+*.model
+*.bin
+*.onnx
+*.h5
+*.keras
+
+# Raw / intermediate data (keep the folder structure, ignore the heavy files)
+data/raw/
+data/raw/**
+!data/raw/.gitkeep
+
+# Local logs
+*.log
+logs/
+
+# VS Code "modernize" extension telemetry hooks (NOT part of FrameDoom, do not commit)
+.github/modernize/
