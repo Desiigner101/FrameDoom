@@ -148,18 +148,33 @@ class FpsReader:
         """
         Current FPS from recent REAL frames (companion presents filtered out).
         Returns None if we have no fresh data.
+
+        We report the MEDIAN frame time, not the mean. Games stream assets and
+        hitch: a single 300 ms stutter in the window would drag a mean-based FPS
+        far below what the player actually feels (this is exactly why an earlier
+        build showed 9 FPS when the real rate was ~26). The median is the
+        "typical frame" and matches what frame counters like VODKA display.
+        A light trim of the slowest tail removes the worst one-off hitches so
+        the number is steady instead of jumping on every stutter.
         """
         now = time.time()
         with self._lock:
             recent = [(t, ms) for (t, ms) in self._frames if now - t <= max_age_s]
-        # keep only real-frame gaps (drop sub-threshold companion presents)
-        real = [ms for (_t, ms) in recent if ms >= COMPANION_MS]
-        if len(real) < 3:
+        # keep only real-frame gaps (drop sub-threshold companion presents from
+        # frame generation / DLSS, which would otherwise double the FPS)
+        real = sorted(ms for (_t, ms) in recent if ms >= COMPANION_MS)
+        if len(real) < 5:
             return None
-        avg_ms = sum(real) / len(real)
-        if avg_ms <= 0:
+        # trim the slowest 10% (one-off stutters) before taking the median, so a
+        # rare hitch doesn't distort the steady-state reading.
+        trim = int(len(real) * 0.10)
+        core = real[:len(real) - trim] if trim else real
+        n = len(core)
+        mid = n // 2
+        median_ms = core[mid] if n % 2 else (core[mid - 1] + core[mid]) / 2.0
+        if median_ms <= 0:
             return None
-        return round(1000.0 / avg_ms, 1)
+        return round(1000.0 / median_ms, 1)
 
     def stop(self) -> None:
         self._stop.set()

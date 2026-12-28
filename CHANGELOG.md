@@ -10,6 +10,26 @@ and FrameDoom uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 Changes landed on `main` that are not yet in a tagged release.
 
+## [0.1.2] - 2026-12-28
+
+Live FPS now works out of the box and reads accurately. (In 0.1.1 FPS showed
+blank unless you manually ran the app as administrator, and when it did show, a
+single stutter could drag the number far below the real frame rate.)
+
+### Added
+- Admin by default: the app now requests administrator rights at launch (one UAC
+  prompt), so live FPS works on first run with no manual "Run as administrator".
+- Regression tests for the FPS math (companion-frame filtering and stutter
+  resistance), so these fixes can't silently break again.
+
+### Fixed
+- **Blank FPS**: PresentMon needs elevation to read frame timing via ETW. Without
+  admin it produced no data and FPS stayed `--`. The app now elevates itself.
+- **Inaccurate / jumpy FPS**: the reading used a plain average, so one texture-
+  streaming hitch (common while VRAM-limited) tanked it (e.g. showing 9 FPS when
+  the real rate was ~26). FPS now uses a trimmed median of real frame times, so
+  it stays steady and matches external frame counters.
+
 ## [0.1.1] - 2026-12-28
 
 The first working public release. (v0.1.0 crashed on launch; see Fixed.)
@@ -51,6 +71,7 @@ Initial release. **Known issue: the .exe crashed on launch** (fixed in 0.1.1).
 - Tkinter desktop GUI (Live Monitor + Settings Planner).
 - CI/CD: lint + test matrix, tagged release builds a Windows .exe.
 
-[Unreleased]: https://github.com/Desiigner101/FrameDoom/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Desiigner101/FrameDoom/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/Desiigner101/FrameDoom/releases/tag/v0.1.2
 [0.1.1]: https://github.com/Desiigner101/FrameDoom/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Desiigner101/FrameDoom/releases/tag/v0.1.0

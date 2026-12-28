@@ -69,6 +69,11 @@ def build() -> int:
         # pull in every framedoom submodule (core, ml, ui) even if imported
         # lazily inside functions, so the frozen app never misses one.
         "--collect-submodules", "framedoom",
+        # Require administrator at launch. Live FPS reads frame timing via ETW
+        # (PresentMon), which Windows only exposes to an elevated process. This
+        # bakes "requires admin" into the exe manifest, so Windows shows the UAC
+        # prompt BEFORE the app starts and the icon gets the admin shield.
+        "--uac-admin",
         "--noconfirm",            # overwrite previous build without prompting
         "--clean",                # wipe PyInstaller's cache for a fresh build
     ]
