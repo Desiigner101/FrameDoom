@@ -90,8 +90,13 @@ class FrameDoomApp:
         self._build_style()
         self._build_ui()
 
-        # F5 toggles the mini diagnostics overlay anywhere in the app
-        self.root.bind("<F5>", lambda _e: self._toggle_overlay())
+        # F5 toggles the mini diagnostics overlay. bind_all so it fires no
+        # matter which FrameDoom widget currently has keyboard focus (the main
+        # window, a tab, an entry, or the overlay itself). A guard flag stops a
+        # single key press from toggling twice when more than one binding fires.
+        self._f5_guard = False
+        self.root.bind_all("<F5>", self._on_f5)
+        self.root.bind_all("<KeyPress-F5>", self._on_f5)
 
     # --- styling -----------------------------------------------------------
     def _build_style(self) -> None:
@@ -600,6 +605,10 @@ class FrameDoomApp:
         self.btn_toggle.config(text="\u25b6  Start monitoring")
         self._status_dot.config(fg=FAINT)
         self.statusbar.config(text="Stopped.")
+        # close the overlay too - it only makes sense while monitoring
+        if self._overlay is not None and tk.Toplevel.winfo_exists(self._overlay):
+            self._overlay.destroy()
+            self._overlay = None
         if self._fps_reader is not None:
             self._fps_reader.stop()
             self._fps_reader = None
@@ -740,6 +749,28 @@ class FrameDoomApp:
                     f"  /  {max(vals):.0f}{unit}")
 
     # --- F5 mini overlay (always-on-top HUD) -------------------------------
+    def _on_f5(self, _e=None) -> str:
+        """Guarded F5 handler: debounce so overlapping bindings toggle once."""
+        if self._f5_guard:
+            return "break"
+        self._f5_guard = True
+        self.root.after(120, self._clear_f5_guard)
+
+        # The overlay is only useful while monitoring (it shows live data). If
+        # monitoring is off, F5 does nothing but tells the user why.
+        overlay_open = (self._overlay is not None
+                        and tk.Toplevel.winfo_exists(self._overlay))
+        if not self._monitoring and not overlay_open:
+            self.statusbar.config(
+                text="Start monitoring first, then press F5 for the overlay.")
+            return "break"
+
+        self._toggle_overlay()
+        return "break"
+
+    def _clear_f5_guard(self) -> None:
+        self._f5_guard = False
+
     def _toggle_overlay(self) -> None:
         if self._overlay is not None and tk.Toplevel.winfo_exists(self._overlay):
             self._overlay.destroy()
@@ -759,6 +790,9 @@ class FrameDoomApp:
         except tk.TclError:
             pass
         ov.configure(bg=BG)
+        # F5 also works while the overlay itself has focus
+        ov.bind("<F5>", self._on_f5)
+        ov.bind("<KeyPress-F5>", self._on_f5)
 
         frame = tk.Frame(ov, bg=BG, highlightthickness=1,
                          highlightbackground=ACCENT, padx=14, pady=8)
