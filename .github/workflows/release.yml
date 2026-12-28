@@ -33,20 +33,46 @@ jobs:
           pip install -e .
           pip install pyinstaller
 
+      - name: Download PresentMon (bundled for the live-FPS feature)
+        shell: pwsh
+        run: |
+          # Fetch the latest PresentMon console exe so the frozen app ships with
+          # live FPS. The binary is NOT in the repo (gitignored); we grab it at
+          # build time. If this fails, the app still builds - just without FPS.
+          $dir = ".tools/presentmon"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          try {
+            $rel = Invoke-RestMethod "https://api.github.com/repos/GameTechDev/PresentMon/releases/latest" -Headers @{ "User-Agent" = "FrameDoom-CI" }
+            $asset = $rel.assets | Where-Object { $_.name -like "PresentMon*x64.exe" } | Select-Object -First 1
+            if ($asset) {
+              Invoke-WebRequest $asset.browser_download_url -OutFile "$dir/$($asset.name)"
+              Write-Host "Downloaded $($asset.name)"
+            } else { Write-Host "No PresentMon asset found - building without FPS." }
+          } catch { Write-Host "PresentMon download failed - building without FPS." }
+
       - name: Build single-file windowed executable
         shell: pwsh
         run: |
-          # --onefile    : one self-contained FrameDoom.exe
-          # --name       : output name
-          # --windowed   : no console window (the entry point is the GUI window)
-          # --paths src  : make the src-layout package importable at build time
-          # entry point  : src/framedoom/ui/app.py (the clickable desktop GUI)
+          # --onefile              : one self-contained FrameDoom.exe
+          # --name                 : output name
+          # --windowed             : no console window (the GUI is the window)
+          # --paths src            : make the src-layout package importable
+          # --collect-submodules   : pull in every framedoom.* submodule
+          # entry point            : run_framedoom.py (absolute-import launcher;
+          #   pointing PyInstaller at ui/app.py directly breaks its relative
+          #   imports when frozen as __main__)
           $args = @(
             "--onefile",
             "--name", "FrameDoom",
             "--windowed",
-            "--paths", "src"
+            "--paths", "src",
+            "--collect-submodules", "framedoom"
           )
+          # app icon + bundle the assets folder so the window icon resolves too
+          if (Test-Path "assets/framedoom.ico") {
+            $args += @("--icon", "assets/framedoom.ico",
+                       "--add-data", "assets;assets")
+          }
           # Bundle any model artifacts if a models/ folder has files.
           if (Test-Path "models") {
             $hasFiles = (Get-ChildItem -Path "models" -File -Recurse | Measure-Object).Count -gt 0
@@ -55,7 +81,12 @@ jobs:
               $args += @("--add-data", "models;models")
             }
           }
-          $args += "src/framedoom/ui/app.py"
+          # Bundle PresentMon into a 'presentmon' subdir if we fetched it.
+          if (Test-Path ".tools/presentmon") {
+            $pm = Get-ChildItem ".tools/presentmon" -Filter "PresentMon*.exe" | Select-Object -First 1
+            if ($pm) { $args += @("--add-data", ".tools/presentmon;presentmon") }
+          }
+          $args += "run_framedoom.py"
           pyinstaller @args
 
       - name: Create GitHub Release and upload the .exe

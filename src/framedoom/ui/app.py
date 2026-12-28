@@ -794,9 +794,34 @@ class FrameDoomApp:
         self.root.destroy()
 
 
+def _find_icon() -> str | None:
+    """Locate the app icon (.ico), from source or a frozen build."""
+    import sys
+    from pathlib import Path
+    names = ("framedoom.ico",)
+    roots = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        roots += [Path(meipass), Path(meipass) / "assets"]
+    here = Path(__file__).resolve()
+    roots += [here.parents[3] / "assets", here.parents[2] / "assets"]
+    for r in roots:
+        for n in names:
+            p = r / n
+            if p.is_file():
+                return str(p)
+    return None
+
+
 def main() -> int:
     """Entry point for the GUI (desktop icon + `framedoom-gui` console script)."""
     root = tk.Tk()
+    icon = _find_icon()
+    if icon:
+        try:
+            root.iconbitmap(icon)
+        except Exception:
+            pass
     app = FrameDoomApp(root)
     root.protocol("WM_DELETE_WINDOW", app.on_close)
     root.mainloop()

@@ -43,11 +43,15 @@ WINDOWED = True
 # Resolve paths relative to the project root (one level up from this script),
 # so the script works no matter what directory you run it from.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# Entry point = the clickable GUI (what the desktop icon opens).
-ENTRY_POINT = PROJECT_ROOT / "src" / "framedoom" / "ui" / "app.py"
+# Entry point = the launcher that imports the GUI by its ABSOLUTE package path.
+# (We must NOT point PyInstaller at ui/app.py directly: that module uses relative
+# imports which break when it's frozen as the top-level __main__ script.)
+ENTRY_POINT = PROJECT_ROOT / "run_framedoom.py"
 SRC_DIR = PROJECT_ROOT / "src"
 MODELS_DIR = PROJECT_ROOT / "models"
 PRESENTMON_DIR = PROJECT_ROOT / ".tools" / "presentmon"
+ASSETS_DIR = PROJECT_ROOT / "assets"
+ICON_FILE = ASSETS_DIR / "framedoom.ico"
 
 
 def build() -> int:
@@ -62,9 +66,19 @@ def build() -> int:
         "--onefile",
         "--name", "FrameDoom",
         "--paths", str(SRC_DIR),
+        # pull in every framedoom submodule (core, ml, ui) even if imported
+        # lazily inside functions, so the frozen app never misses one.
+        "--collect-submodules", "framedoom",
         "--noconfirm",            # overwrite previous build without prompting
         "--clean",                # wipe PyInstaller's cache for a fresh build
     ]
+
+    # app icon for the .exe (file-explorer + taskbar)
+    if ICON_FILE.is_file():
+        cmd += ["--icon", str(ICON_FILE)]
+        sep0 = ";" if sys.platform.startswith("win") else ":"
+        cmd += ["--add-data", f"{ASSETS_DIR}{sep0}assets"]
+        print(f"Using icon: {ICON_FILE}")
 
     if WINDOWED:
         cmd.append("--windowed")
