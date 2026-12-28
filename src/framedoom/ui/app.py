@@ -27,6 +27,7 @@ from tkinter import ttk
 from ..core import HardwareMonitor, analyze, plan
 from ..core.fps import FpsReader
 from ..core.planner import GPU_SCORES
+from ..ml.logger import SessionLogger
 
 # --- palette (modern dark, layered depth, easy on the eyes while gaming) ----
 BG = "#0d0f14"          # app background (deepest)
@@ -86,6 +87,10 @@ class FrameDoomApp:
         self._overlay: tk.Toplevel | None = None
         self._last_sample = None
         self._last_diag = None
+
+        # ML telemetry logger (local only) - builds the real training dataset
+        self._logger = None
+        self._log_enabled = True
 
         self._build_style()
         self._build_ui()
@@ -595,6 +600,13 @@ class FrameDoomApp:
         except Exception:
             self._fps_reader = None
 
+        # start local telemetry logging (builds the real ML training dataset)
+        if self._log_enabled:
+            try:
+                self._logger = SessionLogger(game="")
+            except Exception:
+                self._logger = None
+
         self._thread = threading.Thread(target=self._poll_loop, daemon=True)
         self._thread.start()
         self.root.after(200, self._drain_samples)
@@ -612,6 +624,14 @@ class FrameDoomApp:
         if self._fps_reader is not None:
             self._fps_reader.stop()
             self._fps_reader = None
+        if self._logger is not None:
+            rows = self._logger.rows_written
+            self._logger.close()
+            self._logger = None
+            if rows:
+                self.statusbar.config(
+                    text=f"Stopped. Logged {rows} data points for ML training "
+                         "(saved locally).")
         if self._mon is not None:
             self._mon.close()
             self._mon = None
@@ -648,6 +668,11 @@ class FrameDoomApp:
                 self._update_diagnosis(
                     analyze(list(self._window), fps=self._fps))
             self._refresh_overlay()
+            # log this sample to the local ML dataset (once we have a verdict)
+            if self._logger is not None and self._last_diag is not None:
+                self._logger.game = self.in_game.get().strip()
+                self._logger.record(latest, fps=self._fps,
+                                    diagnosis=self._last_diag)
 
         self.root.after(300, self._drain_samples)
 
@@ -713,13 +738,19 @@ class FrameDoomApp:
         self._paint_bar("vram", s.vram_pct)
         self._paint_bar("temp", s.gpu_temp_c)
 
-        # live FPS readout in the status bar (PresentMon)
+        # live FPS + ML data-point counter in the status bar
+        logged = self._logger.rows_written if self._logger else 0
+        data_note = f"  \u00b7  {logged} ML data points collected" if logged else ""
         if self._fps is not None:
             self.statusbar.config(
-                text=f"Monitoring live  -  {self._fps:.0f} FPS (PresentMon)")
+                text=f"Monitoring live  -  {self._fps:.0f} FPS (PresentMon)"
+                     + data_note)
         elif self._fps_reader is not None:
             self.statusbar.config(
-                text="Monitoring live  -  measuring FPS (play the game)...")
+                text="Monitoring live  -  measuring FPS (play the game)..."
+                     + data_note)
+        elif logged:
+            self.statusbar.config(text="Monitoring live" + data_note)
 
         # accumulate for session min/avg/max
         for key, val in (("cpu", s.cpu_pct), ("gpu", s.gpu_util_pct),
@@ -951,6 +982,8 @@ class FrameDoomApp:
             self._overlay.destroy()
         if self._fps_reader is not None:
             self._fps_reader.stop()
+        if self._logger is not None:
+            self._logger.close()
         if self._mon is not None:
             self._mon.close()
         self.root.destroy()
