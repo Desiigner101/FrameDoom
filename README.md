@@ -4,7 +4,22 @@
 
 [![CI](https://img.shields.io/badge/CI-passing-brightgreen)](https://github.com/Desiigner101/FrameDoom/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/release-v0.1-orange)](https://github.com/Desiigner101/FrameDoom/releases)
+[![Latest release](https://img.shields.io/github/v/release/Desiigner101/FrameDoom?color=orange&label=release)](https://github.com/Desiigner101/FrameDoom/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Desiigner101/FrameDoom/total?color=blueviolet&label=downloads)](https://github.com/Desiigner101/FrameDoom/releases)
+
+### [⬇ Download FrameDoom for Windows](https://github.com/Desiigner101/FrameDoom/releases/latest)
+
+No install needed. Download `FrameDoom.exe`, double-click, and start monitoring.
+
+---
+
+## Screenshots
+
+| Live Monitor | In-game F5 overlay |
+|---|---|
+| ![FrameDoom live monitor](docs/screenshots/monitor.png) | ![FrameDoom F5 overlay](docs/screenshots/overlay.png) |
+
+<!-- Drop monitor.png and overlay.png into docs/screenshots/ and these render automatically. -->
 
 ---
 
@@ -37,7 +52,10 @@ Once I understood how to read VRAM pressure, GPU load and thermals together, the
 - **Plain-language fixes.** Every verdict comes with ranked, ready-to-apply tweaks, each with a reason and a rough expected effect. No jargon walls.
 - **Window-based, not spike-based.** Diagnoses on a short rolling window of samples, so a one-off spike never triggers a false alarm.
 - **Graceful on any PC.** No NVIDIA GPU or a driver mismatch does not crash it. It falls back to CPU and RAM monitoring and keeps working.
-- **ML-powered (in progress).** A bottleneck classifier and an FPS-gain predictor, trained on GPU benchmark data, will refine the thresholds and estimate how much each fix is actually worth.
+- **Modern GUI + in-game overlay.** A clean live monitor with color-coded meters and a details panel, plus an F5 always-on-top overlay so you can read your bottleneck without alt-tabbing out of the game.
+- **Accurate live FPS.** Reads frame times via PresentMon and filters frame-pacing companion presents, so the FPS it shows matches what your frame counter shows, not a doubled number.
+- **Updates itself.** Checks GitHub Releases from inside the app and can download and swap to the new version in place.
+- **Learns from real play (in progress).** Every monitored session is logged locally to a CSV. That real on-device data is the training set for the upcoming FPS predictor and bottleneck classifier, instead of synthetic numbers.
 
 ---
 
@@ -59,11 +77,13 @@ The rule-based engine is the baseline and the safe fallback. The ML model (phase
 
 ## Install
 
-### Option A: Download the installer (recommended)
+### Option A: Download the app (recommended)
 
-1. Grab the latest Windows installer from the [Releases page](https://github.com/Desiigner101/FrameDoom/releases).
-2. Run it. It sets up FrameDoom and adds a **desktop icon**.
-3. Launch it, start your game, and read the advice.
+1. Go to the [latest release](https://github.com/Desiigner101/FrameDoom/releases/latest) and download **`FrameDoom.exe`**.
+2. Double-click it. It is a single portable file, so there is nothing to install.
+3. Click **Start monitoring**, launch your game, and read the advice. Press **F5** in-game for a tiny always-on-top overlay.
+
+> Windows SmartScreen may warn on first run because the app is new and unsigned. Click **More info -> Run anyway**. The source is all here in this repo.
 
 ### Option B: Run from source
 
@@ -105,7 +125,7 @@ Press `Ctrl+C` to stop the live monitor.
 Sample output:
 
 ```
-FrameDoom v0.1  |  GPU: NVIDIA GeForce RTX 5060
+FrameDoom  |  GPU: NVIDIA GeForce RTX 5060
 Reading live counters... (Ctrl+C to stop)
 
   CPU   38% | GPU   99% | VRAM 7.5/8.0GB (94%) | 79C
@@ -128,13 +148,16 @@ Reading live counters... (Ctrl+C to stop)
 
 ## Tech stack
 
-- **Python** for the core engine and CLI
+- **Python** for the core engine, GUI and CLI
+- **Tkinter** (standard library) for the GUI, so the app stays small and dependency-free
 - **NVML** (`nvidia-ml-py`) for GPU, VRAM, thermal and power reads
 - **psutil** for CPU and RAM counters
-- **XGBoost** and **scikit-learn** for the ML models (phase 2)
+- **PresentMon** for live, frame-paced FPS
+- **scikit-learn** for the ML models (XGBoost is an optional upgrade later)
 - **pandas** and **numpy** for data handling
-- **SHAP** for model explainability, the "why" behind each prediction
-- **pytest** for tests
+- **SHAP** for model explainability, the "why" behind each prediction (planned)
+- **PyInstaller** to package the single-file `.exe`
+- **pytest** for tests, **ruff** for linting, **GitHub Actions** for CI/CD
 
 ---
 
@@ -142,9 +165,14 @@ Reading live counters... (Ctrl+C to stop)
 
 - [x] Core hardware monitor (NVML + psutil, lightweight sampling)
 - [x] Rule-based bottleneck analyzer with plain-language fixes
-- [ ] ML model: bottleneck classifier + FPS-gain predictor trained on benchmark data
-- [ ] GUI with live readouts
-- [ ] `.exe` packaging with a desktop icon and a GitHub Releases download
+- [x] Modern GUI with live readouts, color-coded meters and a "show details" panel
+- [x] Live FPS via PresentMon, with a frame-pacing filter for accurate numbers
+- [x] `.exe` packaging and one-click download from GitHub Releases
+- [x] In-app updater (checks GitHub, downloads and swaps itself)
+- [x] F5 in-game overlay for at-a-glance diagnostics
+- [x] On-device telemetry logging, the real-data foundation for the ML models
+- [ ] ML model: FPS predictor + bottleneck classifier trained on logged real data
+- [ ] SHAP explainability, the "why" behind each prediction
 - [ ] Mobile companion app
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the full phase-by-phase plan.
